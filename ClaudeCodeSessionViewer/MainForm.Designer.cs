@@ -422,7 +422,7 @@ namespace ClaudeCodeSessionViewer
             this.KeyPreview = true;
             this.MinimumSize = new System.Drawing.Size(640, 400);
             this.Name = "MainForm";
-            this.StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen;
+            this.StartPosition = System.Windows.Forms.FormStartPosition.Manual;
             this.Text = "Claude Code Session Viewer";
             this.toolStrip.ResumeLayout(false);
             this.toolStrip.PerformLayout();

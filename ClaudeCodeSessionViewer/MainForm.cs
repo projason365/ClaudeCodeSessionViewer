@@ -126,6 +126,8 @@ namespace ClaudeCodeSessionViewer
         {
             base.OnLoad(e);
 
+            FitToWorkingArea(true);
+
             // 設計時尺寸以 96 DPI 為基準，執行時換算成目前螢幕 DPI 的實際像素
             splitContainer.SplitterDistance = LogicalToDeviceUnits(DefaultSidebarWidth);
             SetCueBanner(txtFilter, "🔍 篩選 session…");
@@ -230,7 +232,40 @@ namespace ClaudeCodeSessionViewer
             {
                 try { splitContainer.SplitterDistance = distance; }
                 catch (InvalidOperationException) { }
+                // 移到 DPI 較高的螢幕時視窗會依比例放大，可能超出該螢幕的工作區
+                FitToWorkingArea(false);
             }));
+        }
+
+        /// <summary>
+        /// 設計尺寸會依 DPI 放大（例如 150% 時 1280×800 變成 1920×1200），可能超過螢幕扣除工作列後的工作區，
+        /// 導致視窗下緣被工作列遮住。這裡把視窗限制在工作區內。
+        /// </summary>
+        /// <param name="center">啟動時置中；執行中只把超出的部分拉回工作區，不改變使用者擺放的位置。</param>
+        private void FitToWorkingArea(bool center)
+        {
+            if (WindowState != FormWindowState.Normal) return;
+
+            // 啟動時以滑鼠所在螢幕為準（與 CenterScreen 的行為一致），之後以視窗所在螢幕為準
+            var area = (center ? Screen.FromPoint(Cursor.Position) : Screen.FromControl(this)).WorkingArea;
+            const double maxRatio = 0.9;
+            int width = Math.Min(Width, (int)(area.Width * (center ? maxRatio : 1.0)));
+            int height = Math.Min(Height, (int)(area.Height * (center ? maxRatio : 1.0)));
+
+            int left, top;
+            if (center)
+            {
+                left = area.Left + (area.Width - width) / 2;
+                top = area.Top + (area.Height - height) / 2;
+            }
+            else
+            {
+                left = Math.Max(area.Left, Math.Min(Left, area.Right - width));
+                top = Math.Max(area.Top, Math.Min(Top, area.Bottom - height));
+            }
+
+            var bounds = new Rectangle(left, top, width, height);
+            if (bounds != Bounds) Bounds = bounds;
         }
 
         #endregion
