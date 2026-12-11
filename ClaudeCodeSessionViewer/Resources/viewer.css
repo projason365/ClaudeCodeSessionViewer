@@ -1,0 +1,151 @@
+/* 以 CSS 變數定義配色，跟隨系統亮/暗色主題 */
+:root {
+  color-scheme: light dark;
+  --bg: #f6f7f9;
+  --fg: #1f2328;
+  --muted: #656d76;
+  --card: #ffffff;
+  --border: #d8dee4;
+  --code-bg: #f2f4f7;
+  --user: #2f81f7;
+  --assistant: #d97757;
+  --system: #8c959f;
+  --error: #cf222e;
+  --link: #0969da;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1115;
+    --fg: #e6edf3;
+    --muted: #8d96a0;
+    --card: #171a21;
+    --border: #2d333b;
+    --code-bg: #0b0d11;
+    --user: #4c8dff;
+    --assistant: #e08a6a;
+    --system: #6e7681;
+    --error: #f85149;
+    --link: #58a6ff;
+  }
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: "Segoe UI", "Microsoft JhengHei UI", "Microsoft JhengHei", sans-serif;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+/* 內容寬度隨視窗自適應，寬螢幕時限制最大寬度以維持可讀性 */
+main {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 24px clamp(12px, 3vw, 32px) 48px;
+}
+
+h1 { font-size: 1.6em; margin: 0 0 16px; word-break: break-word; }
+
+a { color: var(--link); }
+
+table {
+  border-collapse: collapse;
+  margin: 0 0 24px;
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+}
+th, td { border: 1px solid var(--border); padding: 6px 12px; text-align: left; vertical-align: top; }
+th { background: var(--code-bg); }
+
+.msg {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--system);
+  border-radius: 8px;
+  padding: 10px 18px 6px;
+  margin: 0 0 16px;
+  overflow-wrap: anywhere;
+}
+.msg.user { border-left-color: var(--user); }
+.msg.assistant { border-left-color: var(--assistant); }
+.msg.system { border-left-color: var(--system); font-size: 0.92em; }
+.msg.sidechain { margin-left: clamp(8px, 4vw, 40px); }
+.msg.meta { opacity: 0.8; }
+
+.msg-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: baseline;
+  margin-bottom: 6px;
+}
+.msg-head .role { font-weight: 600; }
+.msg.user .role { color: var(--user); }
+.msg.assistant .role { color: var(--assistant); }
+.msg-head .time { color: var(--muted); font-size: 0.85em; }
+
+code, pre {
+  font-family: "Cascadia Code", "Cascadia Mono", Consolas, "Microsoft JhengHei UI", monospace;
+  font-size: 0.88em;
+}
+:not(pre) > code {
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+pre {
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  overflow-x: auto;
+  line-height: 1.45;
+}
+pre code { white-space: pre; overflow-wrap: normal; }
+
+pre code.language-diff { display: block; }
+
+details {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin: 8px 0;
+  padding: 0 12px;
+  background: var(--bg);
+}
+details[open] { padding-bottom: 6px; }
+summary {
+  cursor: pointer;
+  padding: 6px 0;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+details[open] > summary { white-space: normal; }
+summary b { color: var(--fg); }
+.tool-arg { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.88em; }
+details.error { border-color: var(--error); }
+details.error > summary b { color: var(--error); }
+details.thinking { font-style: italic; }
+details.thinking > :not(summary) { color: var(--muted); }
+
+img { max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: 4px; }
+
+blockquote {
+  margin: 8px 0;
+  padding: 0 12px;
+  border-left: 3px solid var(--border);
+  color: var(--muted);
+}
+
+.empty {
+  text-align: center;
+  color: var(--muted);
+  margin-top: 20vh;
+}
