@@ -20,26 +20,49 @@ namespace ClaudeCodeSessionViewer
             this.components = new System.ComponentModel.Container();
             this.toolStrip = new System.Windows.Forms.ToolStrip();
             this.btnOpen = new System.Windows.Forms.ToolStripButton();
-            this.btnRefresh = new System.Windows.Forms.ToolStripButton();
+            this.btnToggleSidebar = new System.Windows.Forms.ToolStripButton();
+            this.btnRefreshList = new System.Windows.Forms.ToolStripButton();
             this.sep1 = new System.Windows.Forms.ToolStripSeparator();
+            this.btnReload = new System.Windows.Forms.ToolStripButton();
+            this.btnAutoReload = new System.Windows.Forms.ToolStripButton();
+            this.sep2 = new System.Windows.Forms.ToolStripSeparator();
             this.ddOptions = new System.Windows.Forms.ToolStripDropDownButton();
             this.miShowThinking = new System.Windows.Forms.ToolStripMenuItem();
             this.miShowToolCalls = new System.Windows.Forms.ToolStripMenuItem();
             this.miShowToolResults = new System.Windows.Forms.ToolStripMenuItem();
             this.miShowSidechain = new System.Windows.Forms.ToolStripMenuItem();
             this.miShowMeta = new System.Windows.Forms.ToolStripMenuItem();
-            this.sep2 = new System.Windows.Forms.ToolStripSeparator();
+            this.sep3 = new System.Windows.Forms.ToolStripSeparator();
             this.btnExport = new System.Windows.Forms.ToolStripButton();
             this.btnCopy = new System.Windows.Forms.ToolStripButton();
             this.btnOpenFolder = new System.Windows.Forms.ToolStripButton();
             this.statusStrip = new System.Windows.Forms.StatusStrip();
             this.lblStatus = new System.Windows.Forms.ToolStripStatusLabel();
-            this.lblInfo = new System.Windows.Forms.ToolStripStatusLabel();
+            this.lblMessages = new System.Windows.Forms.ToolStripStatusLabel();
+            this.lblBranch = new System.Windows.Forms.ToolStripStatusLabel();
+            this.lblVersion = new System.Windows.Forms.ToolStripStatusLabel();
+            this.lblReloaded = new System.Windows.Forms.ToolStripStatusLabel();
             this.splitContainer = new System.Windows.Forms.SplitContainer();
             this.treeSessions = new System.Windows.Forms.TreeView();
             this.txtFilter = new System.Windows.Forms.TextBox();
-            this.webView = new Microsoft.Web.WebView2.WinForms.WebView2();
+            this.tabControl = new System.Windows.Forms.TabControl();
+            this.treeMenu = new System.Windows.Forms.ContextMenuStrip(this.components);
+            this.miTreeOpen = new System.Windows.Forms.ToolStripMenuItem();
+            this.miTreeOpenNewTab = new System.Windows.Forms.ToolStripMenuItem();
+            this.miTreeSep = new System.Windows.Forms.ToolStripSeparator();
+            this.miTreeOpenFolder = new System.Windows.Forms.ToolStripMenuItem();
+            this.miTreeCopyPath = new System.Windows.Forms.ToolStripMenuItem();
+            this.tabMenu = new System.Windows.Forms.ContextMenuStrip(this.components);
+            this.miTabReload = new System.Windows.Forms.ToolStripMenuItem();
+            this.miTabSep1 = new System.Windows.Forms.ToolStripSeparator();
+            this.miTabClose = new System.Windows.Forms.ToolStripMenuItem();
+            this.miTabCloseOthers = new System.Windows.Forms.ToolStripMenuItem();
+            this.miTabCloseAll = new System.Windows.Forms.ToolStripMenuItem();
+            this.miTabSep2 = new System.Windows.Forms.ToolStripSeparator();
+            this.miTabOpenFolder = new System.Windows.Forms.ToolStripMenuItem();
+            this.miTabCopyPath = new System.Windows.Forms.ToolStripMenuItem();
             this.filterTimer = new System.Windows.Forms.Timer(this.components);
+            this.pollTimer = new System.Windows.Forms.Timer(this.components);
             this.toolTip = new System.Windows.Forms.ToolTip(this.components);
             this.toolStrip.SuspendLayout();
             this.statusStrip.SuspendLayout();
@@ -47,18 +70,24 @@ namespace ClaudeCodeSessionViewer
             this.splitContainer.Panel1.SuspendLayout();
             this.splitContainer.Panel2.SuspendLayout();
             this.splitContainer.SuspendLayout();
-            ((System.ComponentModel.ISupportInitialize)(this.webView)).BeginInit();
+            this.treeMenu.SuspendLayout();
+            this.tabMenu.SuspendLayout();
             this.SuspendLayout();
             //
             // toolStrip
             //
+            this.toolStrip.AllowDrop = true;
             this.toolStrip.GripStyle = System.Windows.Forms.ToolStripGripStyle.Hidden;
             this.toolStrip.Items.AddRange(new System.Windows.Forms.ToolStripItem[] {
             this.btnOpen,
-            this.btnRefresh,
+            this.btnToggleSidebar,
+            this.btnRefreshList,
             this.sep1,
-            this.ddOptions,
+            this.btnReload,
+            this.btnAutoReload,
             this.sep2,
+            this.ddOptions,
+            this.sep3,
             this.btnExport,
             this.btnCopy,
             this.btnOpenFolder});
@@ -73,14 +102,40 @@ namespace ClaudeCodeSessionViewer
             this.btnOpen.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Text;
             this.btnOpen.Name = "btnOpen";
             this.btnOpen.Text = "📂 開啟檔案";
-            this.btnOpen.ToolTipText = "開啟 session jsonl 檔案 (Ctrl+O)";
+            this.btnOpen.ToolTipText = "開啟 session jsonl 檔案，每個檔案各開一個分頁 (Ctrl+O)";
             //
-            // btnRefresh
+            // btnToggleSidebar
             //
-            this.btnRefresh.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Text;
-            this.btnRefresh.Name = "btnRefresh";
-            this.btnRefresh.Text = "🔄 重新整理";
-            this.btnRefresh.ToolTipText = "重新掃描專案清單並重新載入目前的 session (F5)";
+            this.btnToggleSidebar.Checked = true;
+            this.btnToggleSidebar.CheckOnClick = true;
+            this.btnToggleSidebar.CheckState = System.Windows.Forms.CheckState.Checked;
+            this.btnToggleSidebar.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Text;
+            this.btnToggleSidebar.Name = "btnToggleSidebar";
+            this.btnToggleSidebar.Text = "◧ 側欄";
+            this.btnToggleSidebar.ToolTipText = "顯示 / 隱藏左側 session 清單 (Ctrl+B)";
+            //
+            // btnRefreshList
+            //
+            this.btnRefreshList.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Text;
+            this.btnRefreshList.Name = "btnRefreshList";
+            this.btnRefreshList.Text = "🔄 重新整理清單";
+            this.btnRefreshList.ToolTipText = "重新掃描 ~/.claude/projects (Shift+F5)";
+            //
+            // btnReload
+            //
+            this.btnReload.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Text;
+            this.btnReload.Enabled = false;
+            this.btnReload.Name = "btnReload";
+            this.btnReload.Text = "⟳ 重新載入";
+            this.btnReload.ToolTipText = "強制重新讀取目前分頁的 jsonl 並重新產生 Markdown (F5)";
+            //
+            // btnAutoReload
+            //
+            this.btnAutoReload.CheckOnClick = true;
+            this.btnAutoReload.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Text;
+            this.btnAutoReload.Name = "btnAutoReload";
+            this.btnAutoReload.Text = "⏱ 自動重新載入：關";
+            this.btnAutoReload.ToolTipText = "開啟後，磁碟上的 jsonl 有變更時自動重新載入（適合追蹤進行中的 session）";
             //
             // ddOptions
             //
@@ -138,7 +193,7 @@ namespace ClaudeCodeSessionViewer
             this.btnExport.Enabled = false;
             this.btnExport.Name = "btnExport";
             this.btnExport.Text = "💾 匯出 .md";
-            this.btnExport.ToolTipText = "將目前檢視的內容匯出為 Markdown 檔案 (Ctrl+S)";
+            this.btnExport.ToolTipText = "將目前分頁的內容匯出為 Markdown 檔案 (Ctrl+S)";
             //
             // btnCopy
             //
@@ -156,12 +211,17 @@ namespace ClaudeCodeSessionViewer
             //
             // statusStrip
             //
+            this.statusStrip.AllowDrop = true;
             this.statusStrip.Items.AddRange(new System.Windows.Forms.ToolStripItem[] {
             this.lblStatus,
-            this.lblInfo});
-            this.statusStrip.Location = new System.Drawing.Point(0, 778);
+            this.lblMessages,
+            this.lblBranch,
+            this.lblVersion,
+            this.lblReloaded});
+            this.statusStrip.Location = new System.Drawing.Point(0, 776);
             this.statusStrip.Name = "statusStrip";
-            this.statusStrip.Size = new System.Drawing.Size(1280, 22);
+            this.statusStrip.ShowItemToolTips = true;
+            this.statusStrip.Size = new System.Drawing.Size(1280, 24);
             this.statusStrip.TabIndex = 2;
             //
             // lblStatus
@@ -171,10 +231,32 @@ namespace ClaudeCodeSessionViewer
             this.lblStatus.Text = "就緒";
             this.lblStatus.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             //
-            // lblInfo
+            // lblMessages
             //
-            this.lblInfo.Name = "lblInfo";
-            this.lblInfo.Text = "";
+            this.lblMessages.BorderSides = System.Windows.Forms.ToolStripStatusLabelBorderSides.Left;
+            this.lblMessages.Name = "lblMessages";
+            this.lblMessages.ToolTipText = "解析出的對話訊息數";
+            this.lblMessages.Visible = false;
+            //
+            // lblBranch
+            //
+            this.lblBranch.BorderSides = System.Windows.Forms.ToolStripStatusLabelBorderSides.Left;
+            this.lblBranch.Name = "lblBranch";
+            this.lblBranch.Visible = false;
+            //
+            // lblVersion
+            //
+            this.lblVersion.BorderSides = System.Windows.Forms.ToolStripStatusLabelBorderSides.Left;
+            this.lblVersion.Name = "lblVersion";
+            this.lblVersion.ToolTipText = "錄製此 session 時使用的 Claude Code 版本";
+            this.lblVersion.Visible = false;
+            //
+            // lblReloaded
+            //
+            this.lblReloaded.BorderSides = System.Windows.Forms.ToolStripStatusLabelBorderSides.Left;
+            this.lblReloaded.Name = "lblReloaded";
+            this.lblReloaded.ToolTipText = "最後一次從磁碟載入此檔案的時間";
+            this.lblReloaded.Visible = false;
             //
             // splitContainer
             //
@@ -191,9 +273,9 @@ namespace ClaudeCodeSessionViewer
             //
             // splitContainer.Panel2
             //
-            this.splitContainer.Panel2.Controls.Add(this.webView);
+            this.splitContainer.Panel2.Controls.Add(this.tabControl);
             this.splitContainer.Panel2MinSize = 300;
-            this.splitContainer.Size = new System.Drawing.Size(1280, 751);
+            this.splitContainer.Size = new System.Drawing.Size(1280, 749);
             this.splitContainer.SplitterDistance = 340;
             this.splitContainer.SplitterWidth = 5;
             this.splitContainer.TabIndex = 1;
@@ -208,11 +290,12 @@ namespace ClaudeCodeSessionViewer
             this.treeSessions.Name = "treeSessions";
             this.treeSessions.ShowLines = false;
             this.treeSessions.ShowNodeToolTips = true;
-            this.treeSessions.Size = new System.Drawing.Size(340, 728);
+            this.treeSessions.Size = new System.Drawing.Size(340, 726);
             this.treeSessions.TabIndex = 1;
             //
             // txtFilter
             //
+            this.txtFilter.AllowDrop = true;
             this.txtFilter.Dock = System.Windows.Forms.DockStyle.Top;
             this.txtFilter.Location = new System.Drawing.Point(0, 0);
             this.txtFilter.Name = "txtFilter";
@@ -220,21 +303,111 @@ namespace ClaudeCodeSessionViewer
             this.txtFilter.TabIndex = 0;
             this.toolTip.SetToolTip(this.txtFilter, "依標題、Session ID 或專案路徑篩選");
             //
-            // webView
+            // tabControl
             //
-            this.webView.AllowExternalDrop = true;
-            this.webView.CreationProperties = null;
-            this.webView.DefaultBackgroundColor = System.Drawing.Color.White;
-            this.webView.Dock = System.Windows.Forms.DockStyle.Fill;
-            this.webView.Location = new System.Drawing.Point(0, 0);
-            this.webView.Name = "webView";
-            this.webView.Size = new System.Drawing.Size(935, 751);
-            this.webView.TabIndex = 0;
-            this.webView.ZoomFactor = 1D;
+            this.tabControl.AllowDrop = true;
+            this.tabControl.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.tabControl.Location = new System.Drawing.Point(0, 0);
+            this.tabControl.Name = "tabControl";
+            this.tabControl.SelectedIndex = 0;
+            this.tabControl.ShowToolTips = true;
+            this.tabControl.Size = new System.Drawing.Size(935, 749);
+            this.tabControl.TabIndex = 0;
+            //
+            // treeMenu
+            //
+            this.treeMenu.Items.AddRange(new System.Windows.Forms.ToolStripItem[] {
+            this.miTreeOpen,
+            this.miTreeOpenNewTab,
+            this.miTreeSep,
+            this.miTreeOpenFolder,
+            this.miTreeCopyPath});
+            this.treeMenu.Name = "treeMenu";
+            //
+            // miTreeOpen
+            //
+            this.miTreeOpen.Name = "miTreeOpen";
+            this.miTreeOpen.Text = "開啟";
+            //
+            // miTreeOpenNewTab
+            //
+            this.miTreeOpenNewTab.Name = "miTreeOpenNewTab";
+            this.miTreeOpenNewTab.ShortcutKeyDisplayString = "Ctrl+點選";
+            this.miTreeOpenNewTab.Text = "在新分頁開啟";
+            //
+            // miTreeSep
+            //
+            this.miTreeSep.Name = "miTreeSep";
+            //
+            // miTreeOpenFolder
+            //
+            this.miTreeOpenFolder.Name = "miTreeOpenFolder";
+            this.miTreeOpenFolder.Text = "開啟所在資料夾";
+            //
+            // miTreeCopyPath
+            //
+            this.miTreeCopyPath.Name = "miTreeCopyPath";
+            this.miTreeCopyPath.Text = "複製檔案路徑";
+            //
+            // tabMenu
+            //
+            this.tabMenu.Items.AddRange(new System.Windows.Forms.ToolStripItem[] {
+            this.miTabReload,
+            this.miTabSep1,
+            this.miTabClose,
+            this.miTabCloseOthers,
+            this.miTabCloseAll,
+            this.miTabSep2,
+            this.miTabOpenFolder,
+            this.miTabCopyPath});
+            this.tabMenu.Name = "tabMenu";
+            //
+            // miTabReload
+            //
+            this.miTabReload.Name = "miTabReload";
+            this.miTabReload.Text = "重新載入";
+            //
+            // miTabSep1
+            //
+            this.miTabSep1.Name = "miTabSep1";
+            //
+            // miTabClose
+            //
+            this.miTabClose.Name = "miTabClose";
+            this.miTabClose.ShortcutKeyDisplayString = "Ctrl+W";
+            this.miTabClose.Text = "關閉分頁";
+            //
+            // miTabCloseOthers
+            //
+            this.miTabCloseOthers.Name = "miTabCloseOthers";
+            this.miTabCloseOthers.Text = "關閉其他分頁";
+            //
+            // miTabCloseAll
+            //
+            this.miTabCloseAll.Name = "miTabCloseAll";
+            this.miTabCloseAll.Text = "關閉所有分頁";
+            //
+            // miTabSep2
+            //
+            this.miTabSep2.Name = "miTabSep2";
+            //
+            // miTabOpenFolder
+            //
+            this.miTabOpenFolder.Name = "miTabOpenFolder";
+            this.miTabOpenFolder.Text = "開啟所在資料夾";
+            //
+            // miTabCopyPath
+            //
+            this.miTabCopyPath.Name = "miTabCopyPath";
+            this.miTabCopyPath.Text = "複製檔案路徑";
             //
             // filterTimer
             //
             this.filterTimer.Interval = 250;
+            //
+            // pollTimer
+            //
+            this.pollTimer.Interval = 1000;
             //
             // MainForm
             //
@@ -260,7 +433,8 @@ namespace ClaudeCodeSessionViewer
             this.splitContainer.Panel2.ResumeLayout(false);
             ((System.ComponentModel.ISupportInitialize)(this.splitContainer)).EndInit();
             this.splitContainer.ResumeLayout(false);
-            ((System.ComponentModel.ISupportInitialize)(this.webView)).EndInit();
+            this.treeMenu.ResumeLayout(false);
+            this.tabMenu.ResumeLayout(false);
             this.ResumeLayout(false);
             this.PerformLayout();
         }
@@ -269,26 +443,49 @@ namespace ClaudeCodeSessionViewer
 
         private System.Windows.Forms.ToolStrip toolStrip;
         private System.Windows.Forms.ToolStripButton btnOpen;
-        private System.Windows.Forms.ToolStripButton btnRefresh;
+        private System.Windows.Forms.ToolStripButton btnToggleSidebar;
+        private System.Windows.Forms.ToolStripButton btnRefreshList;
         private System.Windows.Forms.ToolStripSeparator sep1;
+        private System.Windows.Forms.ToolStripButton btnReload;
+        private System.Windows.Forms.ToolStripButton btnAutoReload;
+        private System.Windows.Forms.ToolStripSeparator sep2;
         private System.Windows.Forms.ToolStripDropDownButton ddOptions;
         private System.Windows.Forms.ToolStripMenuItem miShowThinking;
         private System.Windows.Forms.ToolStripMenuItem miShowToolCalls;
         private System.Windows.Forms.ToolStripMenuItem miShowToolResults;
         private System.Windows.Forms.ToolStripMenuItem miShowSidechain;
         private System.Windows.Forms.ToolStripMenuItem miShowMeta;
-        private System.Windows.Forms.ToolStripSeparator sep2;
+        private System.Windows.Forms.ToolStripSeparator sep3;
         private System.Windows.Forms.ToolStripButton btnExport;
         private System.Windows.Forms.ToolStripButton btnCopy;
         private System.Windows.Forms.ToolStripButton btnOpenFolder;
         private System.Windows.Forms.StatusStrip statusStrip;
         private System.Windows.Forms.ToolStripStatusLabel lblStatus;
-        private System.Windows.Forms.ToolStripStatusLabel lblInfo;
+        private System.Windows.Forms.ToolStripStatusLabel lblMessages;
+        private System.Windows.Forms.ToolStripStatusLabel lblBranch;
+        private System.Windows.Forms.ToolStripStatusLabel lblVersion;
+        private System.Windows.Forms.ToolStripStatusLabel lblReloaded;
         private System.Windows.Forms.SplitContainer splitContainer;
         private System.Windows.Forms.TreeView treeSessions;
         private System.Windows.Forms.TextBox txtFilter;
-        private Microsoft.Web.WebView2.WinForms.WebView2 webView;
+        private System.Windows.Forms.TabControl tabControl;
+        private System.Windows.Forms.ContextMenuStrip treeMenu;
+        private System.Windows.Forms.ToolStripMenuItem miTreeOpen;
+        private System.Windows.Forms.ToolStripMenuItem miTreeOpenNewTab;
+        private System.Windows.Forms.ToolStripSeparator miTreeSep;
+        private System.Windows.Forms.ToolStripMenuItem miTreeOpenFolder;
+        private System.Windows.Forms.ToolStripMenuItem miTreeCopyPath;
+        private System.Windows.Forms.ContextMenuStrip tabMenu;
+        private System.Windows.Forms.ToolStripMenuItem miTabReload;
+        private System.Windows.Forms.ToolStripSeparator miTabSep1;
+        private System.Windows.Forms.ToolStripMenuItem miTabClose;
+        private System.Windows.Forms.ToolStripMenuItem miTabCloseOthers;
+        private System.Windows.Forms.ToolStripMenuItem miTabCloseAll;
+        private System.Windows.Forms.ToolStripSeparator miTabSep2;
+        private System.Windows.Forms.ToolStripMenuItem miTabOpenFolder;
+        private System.Windows.Forms.ToolStripMenuItem miTabCopyPath;
         private System.Windows.Forms.Timer filterTimer;
+        private System.Windows.Forms.Timer pollTimer;
         private System.Windows.Forms.ToolTip toolTip;
     }
 }

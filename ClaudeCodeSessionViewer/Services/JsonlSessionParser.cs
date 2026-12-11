@@ -14,8 +14,68 @@ namespace ClaudeCodeSessionViewer.Services
     /// 這裡只挑出 user / assistant / system / ai-title，其餘一律忽略，
     /// 以便新版 Claude Code 新增記錄類型時不需修改程式也能正常顯示。
     /// </summary>
+    /// <summary>檔案存在且可讀，但內容不是 Claude Code 的 session 記錄。</summary>
+    public sealed class InvalidSessionFileException : Exception
+    {
+        public InvalidSessionFileException(string message) : base(message)
+        {
+        }
+    }
+
     public static class JsonlSessionParser
     {
+        // 判斷檔案格式時只檢查開頭幾行，避免誤開巨大非文字檔時讀完整個檔案才發現不對
+        private const int SniffLines = 50;
+
+        /// <summary>先驗證檔案確實是 Claude Code session，再完整解析。</summary>
+        /// <exception cref="InvalidSessionFileException">檔案不是 Claude Code 的 session jsonl。</exception>
+        public static Conversation Load(string path)
+        {
+            if (!File.Exists(path)) throw new FileNotFoundException("找不到檔案。", path);
+            EnsureSessionFile(path);
+            return Parse(path);
+        }
+
+        private static void EnsureSessionFile(string path)
+        {
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var reader = new StreamReader(fs, new UTF8Encoding(false), true))
+            {
+                if (fs.Length == 0) throw new InvalidSessionFileException("檔案是空的。");
+
+                string line;
+                int count = 0;
+                bool anyJson = false;
+                while ((line = reader.ReadLine()) != null && count < SniffLines)
+                {
+                    if (string.IsNullOrWhiteSpace(line)) continue;
+                    count++;
+
+                    // 第一個非空白行就不是 JSON 物件，直接判定，不必再往下讀
+                    if (!anyJson && !line.TrimStart().StartsWith("{", StringComparison.Ordinal))
+                        throw new InvalidSessionFileException("檔案內容不是 JSON Lines 格式。");
+
+                    JObject obj;
+                    try { obj = JsonUtil.ParseLine(line); }
+                    catch (JsonException) { continue; }
+
+                    anyJson = true;
+                    if (IsSessionRecord(obj)) return;
+                }
+
+                throw new InvalidSessionFileException(anyJson
+                    ? "檔案是 JSON Lines，但找不到 Claude Code session 記錄（缺少 type 與 sessionId / uuid 欄位）。"
+                    : "檔案內容不是 JSON Lines 格式。");
+            }
+        }
+
+        /// <summary>Claude Code 的每筆記錄都有 type，並帶有 sessionId 或 uuid（舊版 summary 記錄為 leafUuid）。</summary>
+        private static bool IsSessionRecord(JObject obj)
+        {
+            return !string.IsNullOrEmpty(JsonUtil.Str(obj["type"]))
+                && (obj["sessionId"] != null || obj["uuid"] != null || obj["leafUuid"] != null);
+        }
+
         public static Conversation Parse(string path)
         {
             var conv = new Conversation

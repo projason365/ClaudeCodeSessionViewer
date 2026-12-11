@@ -5,6 +5,7 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -17,64 +18,64 @@ namespace ClaudeCodeSessionViewer
 {
     public partial class MainForm : Form
     {
-        // 以虛擬主機名稱對應暫存資料夾來載入 HTML：NavigateToString 有 2MB 上限，大型 session 會失敗
-        private const string VirtualHost = "session.viewer.local";
-        private const string PageFileName = "session.html";
         private const int DefaultSidebarWidth = 340;
+        private const string AppTitle = "Claude Code Session Viewer";
 
-        private readonly string _startupFile;
+        private readonly string[] _startupFiles;
         private readonly string _renderFolder;
         private readonly DisplayOptions _options = new DisplayOptions();
+        private readonly Color _webBackground;
+        private readonly bool _isElevated;
 
-        private Task _webViewInit;
+        private Task<CoreWebView2Environment> _environment;
         private List<ProjectInfo> _projects = new List<ProjectInfo>();
-        private Conversation _current;
-        private string _currentMarkdown;
+        private string _listStatus = "就緒";
 
-        // 遞增版本號用來丟棄過時的非同步結果：快速連續點選時，只有最後一次的解析/渲染會生效
-        private int _loadVersion;
-        private int _renderVersion;
+        // 在目前分頁開啟時遞增；快速連續點選清單時，只有最後一次的結果會顯示
+        private int _openVersion;
         private bool _suppressTreeSelect;
+        private SessionInfo _contextSession;
+        private SessionTabPage _contextTab;
 
         public MainForm() : this(null)
         {
         }
 
-        public MainForm(string startupFile)
+        public MainForm(string[] startupFiles)
         {
             InitializeComponent();
-            _startupFile = startupFile;
+            _startupFiles = startupFiles ?? new string[0];
 
-            // 每個執行個體使用各自的暫存資料夾，避免同時開多個視窗時互相覆寫頁面
+            // 所有分頁共用同一個暫存資料夾（以虛擬主機對應），每個執行個體各自一個，避免多開時互相覆寫
             _renderFolder = Path.Combine(Path.GetTempPath(), "ClaudeCodeSessionViewer",
                 Process.GetCurrentProcess().Id.ToString());
 
             // 頁面載入前 WebView2 會先顯示背景色；暗色主題下預設白底會閃一下，配合頁面 CSS 的背景色
-            if (IsSystemDarkTheme()) webView.DefaultBackgroundColor = Color.FromArgb(15, 17, 21);
+            _webBackground = IsSystemDarkTheme() ? Color.FromArgb(15, 17, 21) : Color.White;
+            _isElevated = IsProcessElevated();
 
+            SetupDragDrop();
             WireEvents();
         }
 
-        private static bool IsSystemDarkTheme()
-        {
-            try
-            {
-                using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
-                    return key?.GetValue("AppsUseLightTheme") is int v && v == 0;
-            }
-            catch (Exception)
-            {
-                return false;
-            }
-        }
+        private SessionTabPage ActiveTab => tabControl.SelectedTab as SessionTabPage;
+
+        private IEnumerable<SessionTabPage> Tabs => tabControl.TabPages.OfType<SessionTabPage>();
+
+        #region 初始化
 
         private void WireEvents()
         {
             btnOpen.Click += (s, e) => ShowOpenDialog();
-            btnRefresh.Click += async (s, e) => await RefreshAllAsync();
+            btnRefreshList.Click += async (s, e) => await LoadProjectsAsync();
+            btnReload.Click += async (s, e) => await ReloadActiveTabAsync();
             btnExport.Click += (s, e) => ExportMarkdown();
             btnCopy.Click += (s, e) => CopyMarkdown();
-            btnOpenFolder.Click += (s, e) => OpenContainingFolder();
+            btnOpenFolder.Click += (s, e) => OpenContainingFolder(ActiveTab?.FilePath);
+
+            btnToggleSidebar.CheckedChanged += (s, e) => splitContainer.Panel1Collapsed = !btnToggleSidebar.Checked;
+            btnAutoReload.CheckedChanged += (s, e) => OnAutoReloadChanged();
+            pollTimer.Tick += (s, e) => PollFileChanges();
 
             foreach (var item in new[] { miShowThinking, miShowToolCalls, miShowToolResults, miShowSidechain, miShowMeta })
                 item.CheckedChanged += async (s, e) => await OnOptionsChangedAsync();
@@ -85,12 +86,18 @@ namespace ClaudeCodeSessionViewer
                 if (e.CloseReason == ToolStripDropDownCloseReason.ItemClicked) e.Cancel = true;
             };
 
+            // 清單：點選 = 在目前分頁開啟；Ctrl + 點選、滑鼠中鍵 = 在新分頁開啟（與瀏覽器習慣一致）
             treeSessions.AfterSelect += async (s, e) =>
             {
-                if (_suppressTreeSelect) return;
+                if (_suppressTreeSelect || (ModifierKeys & Keys.Control) != 0) return;
                 var session = e.Node?.Tag as SessionInfo;
-                if (session != null) await OpenFileAsync(session.FilePath);
+                if (session != null) await OpenFileAsync(session.FilePath, false);
             };
+            treeSessions.NodeMouseClick += OnTreeNodeMouseClick;
+            miTreeOpen.Click += async (s, e) => { if (_contextSession != null) await OpenFileAsync(_contextSession.FilePath, false); };
+            miTreeOpenNewTab.Click += async (s, e) => { if (_contextSession != null) await OpenFileAsync(_contextSession.FilePath, true); };
+            miTreeOpenFolder.Click += (s, e) => OpenContainingFolder(_contextSession?.FilePath);
+            miTreeCopyPath.Click += (s, e) => CopyText(_contextSession?.FilePath, "已複製檔案路徑");
 
             txtFilter.TextChanged += (s, e) =>
             {
@@ -103,12 +110,14 @@ namespace ClaudeCodeSessionViewer
                 PopulateTree();
             };
 
-            // 拖放：左側清單與視窗本體；拖到 WebView2 上的檔案由 NavigationStarting 攔截處理
-            foreach (Control c in new Control[] { this, treeSessions })
-            {
-                c.DragEnter += OnDragEnter;
-                c.DragDrop += OnDragDrop;
-            }
+            tabControl.SelectedIndexChanged += async (s, e) => await OnActiveTabChangedAsync();
+            tabControl.MouseUp += OnTabStripMouseUp;
+            miTabReload.Click += async (s, e) => { if (_contextTab != null) await _contextTab.ReloadAsync(_options); };
+            miTabClose.Click += (s, e) => CloseTab(_contextTab);
+            miTabCloseOthers.Click += (s, e) => CloseTabs(Tabs.Where(t => t != _contextTab).ToList());
+            miTabCloseAll.Click += (s, e) => CloseTabs(Tabs.ToList());
+            miTabOpenFolder.Click += (s, e) => OpenContainingFolder(_contextTab?.FilePath);
+            miTabCopyPath.Click += (s, e) => CopyText(_contextTab?.FilePath, "已複製檔案路徑");
 
             DpiChanged += OnFormDpiChanged;
         }
@@ -120,14 +129,16 @@ namespace ClaudeCodeSessionViewer
             // 設計時尺寸以 96 DPI 為基準，執行時換算成目前螢幕 DPI 的實際像素
             splitContainer.SplitterDistance = LogicalToDeviceUnits(DefaultSidebarWidth);
             SetCueBanner(txtFilter, "🔍 篩選 session…");
+            if (_isElevated) Text = AppTitle + "（系統管理員）";
 
-            _webViewInit = InitializeWebViewAsync();
+            _environment = CreateEnvironmentAsync();
+            var first = CreateTab();
             var loadProjects = LoadProjectsAsync();
 
-            if (_startupFile != null)
-                await OpenFileAsync(_startupFile);
+            if (_startupFiles.Length > 0)
+                await OpenFilesAsync(_startupFiles);
             else
-                await ShowWelcomeAsync();
+                await first.RenderAsync(_options);
 
             await loadProjects;
         }
@@ -143,15 +154,62 @@ namespace ClaudeCodeSessionViewer
             catch (UnauthorizedAccessException) { }
         }
 
+        private async Task<CoreWebView2Environment> CreateEnvironmentAsync()
+        {
+            try
+            {
+                // 使用者資料夾放在 LocalAppData，避免預設寫到 exe 所在目錄（安裝在 Program Files 時會沒有寫入權限）
+                var userData = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "ClaudeCodeSessionViewer", "WebView2");
+                Directory.CreateDirectory(_renderFolder);
+                return await CoreWebView2Environment.CreateAsync(null, userData);
+            }
+            catch (WebView2RuntimeNotFoundException)
+            {
+                var result = MessageBox.Show(this,
+                    "找不到 Microsoft Edge WebView2 Runtime，無法顯示內容。\n\n是否開啟下載頁面？",
+                    AppTitle, MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                if (result == DialogResult.Yes)
+                    SessionTabPage.OpenExternal("https://developer.microsoft.com/microsoft-edge/webview2/");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "WebView2 初始化失敗：\n" + ex.Message, AppTitle,
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            return null;
+        }
+
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            // WebView2 取得焦點時，快速鍵也會經由控制項轉送到這裡
             switch (keyData)
             {
                 case Keys.Control | Keys.O:
                     ShowOpenDialog();
                     return true;
                 case Keys.F5:
-                    var _ = RefreshAllAsync();
+                    var reload = ReloadActiveTabAsync();
+                    return true;
+                case Keys.Shift | Keys.F5:
+                    var refresh = LoadProjectsAsync();
+                    return true;
+                case Keys.Control | Keys.B:
+                    btnToggleSidebar.Checked = !btnToggleSidebar.Checked;
+                    return true;
+                case Keys.Control | Keys.T:
+                    var tab = CreateTab();
+                    var render = tab.RenderAsync(_options);
+                    return true;
+                case Keys.Control | Keys.W:
+                    CloseTab(ActiveTab);
+                    return true;
+                case Keys.Control | Keys.Tab:
+                    CycleTab(1);
+                    return true;
+                case Keys.Control | Keys.Shift | Keys.Tab:
+                    CycleTab(-1);
                     return true;
                 case Keys.Control | Keys.S:
                     ExportMarkdown();
@@ -175,103 +233,246 @@ namespace ClaudeCodeSessionViewer
             }));
         }
 
-        #region WebView2
+        #endregion
 
-        private async Task InitializeWebViewAsync()
+        #region 分頁
+
+        private SessionTabPage CreateTab()
         {
+            var tab = new SessionTabPage(_environment, _renderFolder, _webBackground, !_isElevated);
+            tab.StateChanged += (s, e) =>
+            {
+                if (s == ActiveTab) UpdateActiveTabUi();
+            };
+            tab.FilesDropped += async (s, files) => await OpenFilesAsync(files);
+            tabControl.TabPages.Add(tab);
+            // 新分頁一律切換過去：WebView2 需要可見的控制項 handle 才能完成初始化
+            tabControl.SelectedTab = tab;
+            return tab;
+        }
+
+        private SessionTabPage FindTab(string path)
+        {
+            return Tabs.FirstOrDefault(t => string.Equals(t.FilePath, path, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private void CloseTab(SessionTabPage tab)
+        {
+            if (tab == null) return;
+            CloseTabs(new[] { tab });
+        }
+
+        private void CloseTabs(IList<SessionTabPage> tabs)
+        {
+            if (tabs.Count == 0) return;
+            int index = tabControl.SelectedIndex;
+            foreach (var tab in tabs)
+            {
+                tabControl.TabPages.Remove(tab);
+                tab.Dispose();
+            }
+
+            // 永遠保留至少一個分頁，作為拖放與點選清單的開啟目標
+            if (tabControl.TabCount == 0)
+            {
+                var empty = CreateTab();
+                var _ = empty.RenderAsync(_options);
+            }
+            else
+            {
+                tabControl.SelectedIndex = Math.Max(0, Math.Min(index, tabControl.TabCount - 1));
+            }
+            UpdateActiveTabUi();
+        }
+
+        private void CycleTab(int delta)
+        {
+            if (tabControl.TabCount < 2) return;
+            tabControl.SelectedIndex = (tabControl.SelectedIndex + delta + tabControl.TabCount) % tabControl.TabCount;
+        }
+
+        private async Task OnActiveTabChangedAsync()
+        {
+            UpdateActiveTabUi();
+            var tab = ActiveTab;
+            if (tab == null || tab.IsEmpty) return;
+
+            // 背景分頁的檔案變更與選項變更都延後到切換過來時才處理
+            if (tab.NeedsReload && btnAutoReload.Checked)
+                await tab.ReloadAsync(_options);
+            else if (tab.NeedsRender)
+                await tab.RenderAsync(_options);
+        }
+
+        private void OnTabStripMouseUp(object sender, MouseEventArgs e)
+        {
+            SessionTabPage tab = null;
+            for (int i = 0; i < tabControl.TabCount; i++)
+            {
+                if (tabControl.GetTabRect(i).Contains(e.Location))
+                {
+                    tab = tabControl.TabPages[i] as SessionTabPage;
+                    break;
+                }
+            }
+            if (tab == null) return;
+
+            if (e.Button == MouseButtons.Middle)
+            {
+                CloseTab(tab);
+            }
+            else if (e.Button == MouseButtons.Right)
+            {
+                _contextTab = tab;
+                miTabReload.Enabled = miTabOpenFolder.Enabled = miTabCopyPath.Enabled = !tab.IsEmpty;
+                miTabCloseOthers.Enabled = tabControl.TabCount > 1;
+                tabMenu.Show(tabControl, e.Location);
+            }
+        }
+
+        #endregion
+
+        #region 開啟與重新載入
+
+        private void ShowOpenDialog()
+        {
+            using (var dlg = new OpenFileDialog())
+            {
+                dlg.Title = "開啟 Claude Code Session";
+                dlg.Filter = "Claude Code Session (*.jsonl)|*.jsonl|所有檔案 (*.*)|*.*";
+                dlg.Multiselect = true;
+                var current = ActiveTab?.FilePath;
+                var root = SessionRepository.DefaultProjectsRoot;
+                if (current != null) dlg.InitialDirectory = Path.GetDirectoryName(current);
+                else if (Directory.Exists(root)) dlg.InitialDirectory = root;
+
+                if (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    var _ = OpenFilesAsync(dlg.FileNames);
+                }
+            }
+        }
+
+        /// <summary>開啟多個檔案，各自一個分頁（目前分頁是空白時優先使用）。</summary>
+        private async Task OpenFilesAsync(IEnumerable<string> paths)
+        {
+            foreach (var path in paths)
+                await OpenFileAsync(path, true);
+        }
+
+        private async Task OpenFileAsync(string path, bool newTab)
+        {
+            try { path = Path.GetFullPath(path); }
+            catch (Exception) { return; }
+
+            var existing = FindTab(path);
+            if (existing != null)
+            {
+                tabControl.SelectedTab = existing;
+                return;
+            }
+
+            int version = newTab ? _openVersion : ++_openVersion;
+            SetStatus("正在解析 " + path + " …");
+            UseWaitCursor = true;
+
+            LoadedSession loaded;
             try
             {
-                // 使用者資料夾放在 LocalAppData，避免預設寫到 exe 所在目錄（安裝在 Program Files 時會沒有寫入權限）
-                var userData = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "ClaudeCodeSessionViewer", "WebView2");
-                var env = await CoreWebView2Environment.CreateAsync(null, userData);
-                await webView.EnsureCoreWebView2Async(env);
-
-                Directory.CreateDirectory(_renderFolder);
-                var core = webView.CoreWebView2;
-                core.SetVirtualHostNameToFolderMapping(VirtualHost, _renderFolder, CoreWebView2HostResourceAccessKind.DenyCors);
-                core.Settings.IsStatusBarEnabled = true;
-                core.Settings.AreDefaultScriptDialogsEnabled = false;
-                core.NavigationStarting += OnNavigationStarting;
-                core.NewWindowRequested += OnNewWindowRequested;
+                loaded = await LoadedSession.LoadAsync(path);
             }
-            catch (WebView2RuntimeNotFoundException)
+            catch (InvalidSessionFileException ex)
             {
-                var result = MessageBox.Show(this,
-                    "找不到 Microsoft Edge WebView2 Runtime，無法顯示內容。\n\n是否開啟下載頁面？",
-                    Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-                if (result == DialogResult.Yes)
-                    OpenExternal("https://developer.microsoft.com/microsoft-edge/webview2/");
+                UseWaitCursor = false;
+                UpdateActiveTabUi();
+                MessageBox.Show(this,
+                    "「" + Path.GetFileName(path) + "」不是 Claude Code 的 session jsonl 檔案。\n\n"
+                    + ex.Message + "\n\n" + path,
+                    "無法開啟", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "WebView2 初始化失敗：\n" + ex.Message, Text,
+                UseWaitCursor = false;
+                UpdateActiveTabUi();
+                MessageBox.Show(this, "無法開啟檔案：\n" + path + "\n\n" + ex.Message, "無法開啟",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-        }
-
-        private void OnNavigationStarting(object sender, CoreWebView2NavigationStartingEventArgs e)
-        {
-            Uri uri;
-            if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out uri)) return;
-            if (uri.Host.Equals(VirtualHost, StringComparison.OrdinalIgnoreCase)) return;
-            if (uri.Scheme == "about" || uri.Scheme == "data") return;
-
-            e.Cancel = true;
-
-            // 檔案拖曳到 WebView2 時會變成導覽至 file:// —— 轉為在檢視器內開啟
-            if (uri.IsFile)
-            {
-                var path = uri.LocalPath;
-                if (path.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase))
-                    BeginInvoke((Action)(async () => await OpenFileAsync(path)));
                 return;
             }
 
-            // 對話內容中的連結交給系統預設瀏覽器，檢視器本身只顯示產生的頁面
-            OpenExternal(e.Uri);
-        }
+            UseWaitCursor = false;
+            if (!newTab && version != _openVersion) return;
 
-        private void OnNewWindowRequested(object sender, CoreWebView2NewWindowRequestedEventArgs e)
-        {
-            e.Handled = true;
-            OpenExternal(e.Uri);
-        }
-
-        private static void OpenExternal(string url)
-        {
-            Uri uri;
-            if (!Uri.TryCreate(url, UriKind.Absolute, out uri)) return;
-            if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeMailto)
+            // 解析期間可能已從其他途徑開啟同一檔案
+            existing = FindTab(path);
+            if (existing != null)
+            {
+                tabControl.SelectedTab = existing;
                 return;
-            try
-            {
-                Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
             }
-            catch (Exception)
+
+            var target = ActiveTab;
+            if (target == null || (newTab && !target.IsEmpty))
+                target = CreateTab();
+
+            await target.ShowAsync(loaded, _options);
+        }
+
+        private async Task ReloadActiveTabAsync()
+        {
+            var tab = ActiveTab;
+            if (tab == null || tab.IsEmpty) return;
+            if (await tab.ReloadAsync(_options))
+                SetStatus("已重新載入：" + tab.FilePath);
+        }
+
+        private void OnAutoReloadChanged()
+        {
+            bool on = btnAutoReload.Checked;
+            btnAutoReload.Text = on ? "⏱ 自動重新載入：開" : "⏱ 自動重新載入：關";
+            pollTimer.Enabled = on;
+            if (on) PollFileChanges();
+        }
+
+        /// <summary>
+        /// 以輪詢偵測檔案變更而非 FileSystemWatcher：Claude Code 持續附加寫入同一檔案時，
+        /// 目錄變更通知可能延遲或合併，直接比對檔案長度與修改時間較可靠。
+        /// </summary>
+        private void PollFileChanges()
+        {
+            if (!btnAutoReload.Checked) return;
+            var active = ActiveTab;
+            foreach (var tab in Tabs)
             {
-                // 沒有預設瀏覽器等情況，靜默忽略
+                if (tab.IsEmpty || tab.IsLoading || tab.NeedsReload) continue;
+                if (!tab.HasFileChanged()) continue;
+
+                if (tab == active)
+                {
+                    var _ = tab.ReloadAsync(_options);
+                }
+                else
+                {
+                    tab.NeedsReload = true;
+                }
             }
         }
 
-        private async Task ShowHtmlAsync(string html)
+        private async Task OnOptionsChangedAsync()
         {
-            if (_webViewInit != null) await _webViewInit;
-            if (webView.CoreWebView2 == null) return;
+            _options.ShowThinking = miShowThinking.Checked;
+            _options.ShowToolCalls = miShowToolCalls.Checked;
+            _options.ShowToolResults = miShowToolResults.Checked;
+            _options.ShowSidechain = miShowSidechain.Checked;
+            _options.ShowMeta = miShowMeta.Checked;
+            // 隱藏工具呼叫時，工具結果選項沒有意義
+            miShowToolResults.Enabled = miShowToolCalls.Checked;
 
-            Directory.CreateDirectory(_renderFolder);
-            File.WriteAllText(Path.Combine(_renderFolder, PageFileName), html, new UTF8Encoding(false));
-
-            // 加上時間戳記避免快取，確保重新渲染後一定載入最新內容
-            webView.CoreWebView2.Navigate("https://" + VirtualHost + "/" + PageFileName + "?v=" + DateTime.Now.Ticks);
-        }
-
-        private Task ShowWelcomeAsync()
-        {
-            var md = "<div class=\"empty\">\n\n## Claude Code Session Viewer\n\n"
-                   + "從左側選擇 session，或點選「開啟檔案」、將 `.jsonl` 拖曳到視窗中。\n\n</div>\n";
-            return ShowHtmlAsync(HtmlRenderer.Render(md, "Claude Code Session Viewer"));
+            var active = ActiveTab;
+            foreach (var tab in Tabs.Where(t => !t.IsEmpty && t != active))
+                tab.NeedsRender = true;
+            if (active != null && !active.IsEmpty)
+                await active.RenderAsync(_options);
         }
 
         #endregion
@@ -280,34 +481,42 @@ namespace ClaudeCodeSessionViewer
 
         private async Task LoadProjectsAsync()
         {
-            btnRefresh.Enabled = false;
-            SetStatus("正在掃描 " + SessionRepository.DefaultProjectsRoot + " …");
+            btnRefreshList.Enabled = false;
+            var root = SessionRepository.DefaultProjectsRoot;
+            _listStatus = "正在掃描 " + root + " …";
+            if (ActiveTab?.IsEmpty != false) SetStatus(_listStatus);
             try
             {
-                var root = SessionRepository.DefaultProjectsRoot;
                 _projects = await Task.Run(() => SessionRepository.LoadProjects(root));
                 PopulateTree();
-                if (_current == null)
-                {
-                    SetStatus(string.Format("共 {0} 個專案、{1} 個 session",
-                        _projects.Count, _projects.Sum(p => p.Sessions.Count)));
-                }
+                _listStatus = string.Format("共 {0} 個專案、{1} 個 session",
+                    _projects.Count, _projects.Sum(p => p.Sessions.Count));
+                if (_isElevated)
+                    _listStatus += "　⚠ 以系統管理員身分執行時，Windows 會阻擋從檔案總管拖放到內容區";
             }
             catch (Exception ex)
             {
-                SetStatus("掃描專案失敗：" + ex.Message);
+                _listStatus = "掃描專案失敗：" + ex.Message;
             }
             finally
             {
-                btnRefresh.Enabled = true;
+                btnRefreshList.Enabled = true;
             }
+            if (ActiveTab?.IsEmpty != false) SetStatus(_listStatus);
         }
 
+        /// <summary>
+        /// 依篩選條件重建清單。專案與 session 都以最後修改時間由新到舊排列（排序在 SessionRepository 完成），
+        /// 重建時保留使用者已展開的專案，避免重新整理後清單全部收合。
+        /// </summary>
         private void PopulateTree()
         {
             var filter = txtFilter.Text.Trim();
             bool filtering = filter.Length > 0;
-            var currentPath = _current?.FilePath;
+            var currentPath = ActiveTab?.FilePath;
+            var expanded = new HashSet<string>(
+                treeSessions.Nodes.Cast<TreeNode>().Where(n => n.IsExpanded).Select(n => ((ProjectInfo)n.Tag).DirectoryPath),
+                StringComparer.OrdinalIgnoreCase);
             TreeNode selected = null;
 
             _suppressTreeSelect = true;
@@ -326,7 +535,7 @@ namespace ClaudeCodeSessionViewer
                     var projectNode = new TreeNode(string.Format("{0}  ({1})", project.DisplayName, sessions.Count))
                     {
                         Tag = project,
-                        ToolTipText = project.DirectoryPath
+                        ToolTipText = string.Format("{0}\n最後修改：{1:yyyy-MM-dd HH:mm:ss}", project.DirectoryPath, project.LastWriteTime)
                     };
 
                     foreach (var s in sessions)
@@ -334,7 +543,7 @@ namespace ClaudeCodeSessionViewer
                         var node = new TreeNode(string.Format("{0}  · {1:MM-dd HH:mm}", s.DisplayTitle, s.LastWriteTime))
                         {
                             Tag = s,
-                            ToolTipText = string.Format("{0}\n{1}\n{2:yyyy-MM-dd HH:mm:ss} · {3}",
+                            ToolTipText = string.Format("{0}\n{1}\n最後修改：{2:yyyy-MM-dd HH:mm:ss} · {3}",
                                 s.DisplayTitle, s.SessionId, s.LastWriteTime, FormatSize(s.Length))
                         };
                         projectNode.Nodes.Add(node);
@@ -343,7 +552,7 @@ namespace ClaudeCodeSessionViewer
                     }
 
                     treeSessions.Nodes.Add(projectNode);
-                    if (filtering) projectNode.Expand();
+                    if (filtering || expanded.Contains(project.DirectoryPath)) projectNode.Expand();
                 }
 
                 if (selected != null)
@@ -359,129 +568,100 @@ namespace ClaudeCodeSessionViewer
             }
         }
 
+        private void OnTreeNodeMouseClick(object sender, TreeNodeMouseClickEventArgs e)
+        {
+            var session = e.Node.Tag as SessionInfo;
+            if (session == null) return;
+
+            if (e.Button == MouseButtons.Middle || (e.Button == MouseButtons.Left && (ModifierKeys & Keys.Control) != 0))
+            {
+                var _ = OpenFileAsync(session.FilePath, true);
+            }
+            else if (e.Button == MouseButtons.Right)
+            {
+                // 右鍵不改變選取，否則會觸發在目前分頁開啟
+                _contextSession = session;
+                treeMenu.Show(treeSessions, e.Location);
+            }
+        }
+
+        private void SelectTreeNode(string path)
+        {
+            TreeNode target = null;
+            if (path != null)
+            {
+                target = treeSessions.Nodes.Cast<TreeNode>()
+                    .SelectMany(p => p.Nodes.Cast<TreeNode>())
+                    .FirstOrDefault(n => string.Equals((n.Tag as SessionInfo)?.FilePath, path, StringComparison.OrdinalIgnoreCase));
+            }
+            if (treeSessions.SelectedNode == target) return;
+
+            // 空白分頁時清除選取，讓使用者再點同一個 session 也能觸發開啟
+            _suppressTreeSelect = true;
+            try
+            {
+                target?.EnsureVisible();
+                treeSessions.SelectedNode = target;
+            }
+            finally
+            {
+                _suppressTreeSelect = false;
+            }
+        }
+
         private static bool Contains(string text, string filter)
         {
             return text != null && text.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
-        private async Task RefreshAllAsync()
-        {
-            await LoadProjectsAsync();
-            if (_current != null && File.Exists(_current.FilePath))
-                await OpenFileAsync(_current.FilePath);
-        }
-
         #endregion
 
-        #region 開啟與渲染
+        #region 狀態列
 
-        private void ShowOpenDialog()
+        private void UpdateActiveTabUi()
         {
-            using (var dlg = new OpenFileDialog())
-            {
-                dlg.Title = "開啟 Claude Code Session";
-                dlg.Filter = "Claude Code Session (*.jsonl)|*.jsonl|所有檔案 (*.*)|*.*";
-                var root = SessionRepository.DefaultProjectsRoot;
-                if (_current != null) dlg.InitialDirectory = Path.GetDirectoryName(_current.FilePath);
-                else if (Directory.Exists(root)) dlg.InitialDirectory = root;
+            var tab = ActiveTab;
+            var conv = tab?.Conversation;
+            bool has = conv != null;
 
-                if (dlg.ShowDialog(this) == DialogResult.OK)
-                {
-                    var _ = OpenFileAsync(dlg.FileName);
-                }
-            }
-        }
+            btnReload.Enabled = btnExport.Enabled = btnCopy.Enabled = btnOpenFolder.Enabled = has;
+            lblMessages.Visible = lblVersion.Visible = lblReloaded.Visible = has;
+            lblBranch.Visible = has && !string.IsNullOrEmpty(conv.GitBranch);
+            SelectTreeNode(conv?.FilePath);
 
-        private async Task OpenFileAsync(string path)
-        {
-            int version = ++_loadVersion;
-            SetStatus("正在解析 " + path + " …");
-            UseWaitCursor = true;
-
-            Conversation conv;
-            try
+            if (!has)
             {
-                conv = await Task.Run(() => JsonlSessionParser.Parse(path));
-            }
-            catch (Exception ex)
-            {
-                if (version == _loadVersion)
-                {
-                    UseWaitCursor = false;
-                    SetStatus("開啟失敗");
-                    MessageBox.Show(this, "無法開啟檔案：\n" + path + "\n\n" + ex.Message, Text,
-                        MessageBoxButtons.OK, MessageBoxIcon.Error);
-                }
+                Text = AppTitle + (_isElevated ? "（系統管理員）" : "");
+                SetStatus(_listStatus);
                 return;
             }
 
-            if (version != _loadVersion) return;
-            UseWaitCursor = false;
+            Text = (conv.Title ?? conv.SessionId) + " - " + AppTitle + (_isElevated ? "（系統管理員）" : "");
 
-            _current = conv;
-            Text = (conv.Title ?? conv.SessionId) + " - Claude Code Session Viewer";
-            btnExport.Enabled = btnCopy.Enabled = btnOpenFolder.Enabled = true;
-            UpdateStatusBar();
-            SelectTreeNode(path);
+            if (tab.IsLoading) SetStatus("正在重新載入 " + conv.FilePath + " …");
+            else if (tab.LastError != null) SetStatus("重新載入失敗：" + tab.LastError);
+            else SetStatus(conv.FilePath);
 
-            await RenderCurrentAsync();
-        }
+            lblMessages.Text = "訊息 " + conv.Messages.Count + " 則"
+                + (conv.SkippedLines > 0 ? "（" + conv.SkippedLines + " 行無法解析）" : "");
 
-        private async Task RenderCurrentAsync()
-        {
-            var conv = _current;
-            if (conv == null) return;
-
-            int version = ++_renderVersion;
-            var options = _options.Clone();
-
-            // Markdown 產生與 HTML 轉換在背景執行，大型 session 也不會卡住 UI
-            var result = await Task.Run(() =>
+            if (lblBranch.Visible)
             {
-                var md = MarkdownBuilder.Build(conv, options);
-                var html = HtmlRenderer.Render(md, conv.Title ?? conv.SessionId);
-                return Tuple.Create(md, html);
-            });
-
-            if (version != _renderVersion) return;
-            _currentMarkdown = result.Item1;
-            await ShowHtmlAsync(result.Item2);
-        }
-
-        private async Task OnOptionsChangedAsync()
-        {
-            _options.ShowThinking = miShowThinking.Checked;
-            _options.ShowToolCalls = miShowToolCalls.Checked;
-            _options.ShowToolResults = miShowToolResults.Checked;
-            _options.ShowSidechain = miShowSidechain.Checked;
-            _options.ShowMeta = miShowMeta.Checked;
-            // 隱藏工具呼叫時，工具結果選項沒有意義
-            miShowToolResults.Enabled = miShowToolCalls.Checked;
-            await RenderCurrentAsync();
-        }
-
-        private void SelectTreeNode(string path)
-        {
-            foreach (TreeNode projectNode in treeSessions.Nodes)
-            {
-                foreach (TreeNode node in projectNode.Nodes)
-                {
-                    var s = node.Tag as SessionInfo;
-                    if (s == null || !string.Equals(s.FilePath, path, StringComparison.OrdinalIgnoreCase)) continue;
-                    if (treeSessions.SelectedNode == node) return;
-                    _suppressTreeSelect = true;
-                    try
-                    {
-                        node.EnsureVisible();
-                        treeSessions.SelectedNode = node;
-                    }
-                    finally
-                    {
-                        _suppressTreeSelect = false;
-                    }
-                    return;
-                }
+                lblBranch.Text = "分支：" + conv.GitBranch;
+                lblBranch.ToolTipText = conv.GitBranch == "HEAD"
+                    ? "錄製此 session 時工作目錄的 Git 分支。\nHEAD 表示當時處於 detached HEAD 狀態（checkout 到特定 commit 或 tag，而非某個分支）。"
+                    : "錄製此 session 時工作目錄的 Git 分支";
             }
+
+            lblVersion.Visible = !string.IsNullOrEmpty(conv.Version);
+            lblVersion.Text = "Claude Code " + conv.Version;
+            lblReloaded.Text = tab.LastLoadedAt.HasValue ? "載入於 " + tab.LastLoadedAt.Value.ToString("HH:mm:ss") : "";
+        }
+
+        private void SetStatus(string text)
+        {
+            lblStatus.Text = text;
+            lblStatus.ToolTipText = text;
         }
 
         #endregion
@@ -490,32 +670,36 @@ namespace ClaudeCodeSessionViewer
 
         private void ExportMarkdown()
         {
-            if (_current == null || _currentMarkdown == null) return;
+            var tab = ActiveTab;
+            var conv = tab?.Conversation;
+            if (conv == null || tab.Markdown == null) return;
             using (var dlg = new SaveFileDialog())
             {
                 dlg.Title = "匯出 Markdown";
                 dlg.Filter = "Markdown (*.md)|*.md|所有檔案 (*.*)|*.*";
-                dlg.FileName = MakeSafeFileName(_current.Title ?? _current.SessionId) + ".md";
+                dlg.FileName = MakeSafeFileName(conv.Title ?? conv.SessionId) + ".md";
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 try
                 {
-                    File.WriteAllText(dlg.FileName, _currentMarkdown, new UTF8Encoding(false));
+                    File.WriteAllText(dlg.FileName, tab.Markdown, new UTF8Encoding(false));
                     SetStatus("已匯出：" + dlg.FileName);
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show(this, "匯出失敗：\n" + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show(this, "匯出失敗：\n" + ex.Message, AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
         }
 
-        private void CopyMarkdown()
+        private void CopyMarkdown() => CopyText(ActiveTab?.Markdown, "已複製 Markdown 到剪貼簿");
+
+        private void CopyText(string text, string doneMessage)
         {
-            if (string.IsNullOrEmpty(_currentMarkdown)) return;
+            if (string.IsNullOrEmpty(text)) return;
             try
             {
-                Clipboard.SetText(_currentMarkdown);
-                SetStatus("已複製 Markdown 到剪貼簿");
+                Clipboard.SetText(text);
+                SetStatus(doneMessage);
             }
             catch (ExternalException ex)
             {
@@ -523,50 +707,141 @@ namespace ClaudeCodeSessionViewer
             }
         }
 
-        private void OpenContainingFolder()
+        private static void OpenContainingFolder(string path)
         {
-            if (_current == null || !File.Exists(_current.FilePath)) return;
-            Process.Start("explorer.exe", "/select,\"" + _current.FilePath + "\"");
+            if (path == null || !File.Exists(path)) return;
+            Process.Start("explorer.exe", "/select,\"" + path + "\"");
+        }
+
+        #endregion
+
+        #region 拖放
+
+        private const int WM_DROPFILES = 0x0233;
+        private const int WM_COPYDATA = 0x004A;
+        private const int WM_COPYGLOBALDATA = 0x0049;
+        private const uint MSGFLT_ALLOW = 1;
+
+        /// <summary>
+        /// 一般權限下使用 OLE 拖放（內容區則由 WebView2 內的腳本攔截）。
+        /// 以系統管理員身分執行時（例如從系統管理員模式的 Visual Studio 偵錯），UIPI 會阻擋來自一般權限檔案總管的 OLE 拖放，
+        /// 因此改用舊式 WM_DROPFILES，並放行該訊息通過 UIPI；此時不能註冊 OLE 拖放目標，否則檔案總管會優先走 OLE 而失敗。
+        /// </summary>
+        private void SetupDragDrop()
+        {
+            var targets = new Control[] { this, treeSessions, txtFilter, tabControl, toolStrip, statusStrip };
+            foreach (var c in targets)
+            {
+                if (_isElevated)
+                {
+                    c.AllowDrop = false;
+                }
+                else
+                {
+                    c.AllowDrop = true;
+                    c.DragEnter += OnDragEnter;
+                    c.DragDrop += OnDragDrop;
+                }
+            }
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            if (!_isElevated) return;
+            ChangeWindowMessageFilterEx(Handle, WM_DROPFILES, MSGFLT_ALLOW, IntPtr.Zero);
+            ChangeWindowMessageFilterEx(Handle, WM_COPYDATA, MSGFLT_ALLOW, IntPtr.Zero);
+            ChangeWindowMessageFilterEx(Handle, WM_COPYGLOBALDATA, MSGFLT_ALLOW, IntPtr.Zero);
+            DragAcceptFiles(Handle, true);
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WM_DROPFILES)
+            {
+                var files = GetDroppedFiles(m.WParam);
+                if (files.Length > 0) BeginInvoke((Action)(async () => await OpenFilesAsync(files)));
+                return;
+            }
+            base.WndProc(ref m);
+        }
+
+        private static string[] GetDroppedFiles(IntPtr hDrop)
+        {
+            var result = new List<string>();
+            try
+            {
+                uint count = DragQueryFile(hDrop, 0xFFFFFFFF, null, 0);
+                for (uint i = 0; i < count; i++)
+                {
+                    uint len = DragQueryFile(hDrop, i, null, 0);
+                    var sb = new StringBuilder((int)len + 1);
+                    DragQueryFile(hDrop, i, sb, (uint)sb.Capacity);
+                    result.Add(sb.ToString());
+                }
+            }
+            finally
+            {
+                DragFinish(hDrop);
+            }
+            return result.ToArray();
         }
 
         private void OnDragEnter(object sender, DragEventArgs e)
         {
-            e.Effect = GetDroppedJsonl(e) != null ? DragDropEffects.Copy : DragDropEffects.None;
+            // 接受任何檔案，開啟時再驗證格式，讓非 session 檔案也能得到明確的錯誤提示
+            e.Effect = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
         }
 
         private async void OnDragDrop(object sender, DragEventArgs e)
         {
-            var path = GetDroppedJsonl(e);
-            if (path != null) await OpenFileAsync(path);
+            var files = e.Data.GetData(DataFormats.FileDrop) as string[];
+            if (files == null || files.Length == 0) return;
+            // 讓檔案總管先完成拖放流程，再進行可能跳出訊息方塊的開啟動作
+            await Task.Yield();
+            await OpenFilesAsync(files.Where(File.Exists));
         }
 
-        private static string GetDroppedJsonl(DragEventArgs e)
-        {
-            var files = e.Data.GetData(DataFormats.FileDrop) as string[];
-            return files?.FirstOrDefault(f => f.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase));
-        }
+        [DllImport("shell32.dll")]
+        private static extern void DragAcceptFiles(IntPtr hWnd, bool fAccept);
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        private static extern uint DragQueryFile(IntPtr hDrop, uint iFile, StringBuilder lpszFile, uint cch);
+
+        [DllImport("shell32.dll")]
+        private static extern void DragFinish(IntPtr hDrop);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool ChangeWindowMessageFilterEx(IntPtr hWnd, int msg, uint action, IntPtr pChangeFilterStruct);
 
         #endregion
 
         #region 輔助
 
-        private void UpdateStatusBar()
+        private static bool IsSystemDarkTheme()
         {
-            var c = _current;
-            if (c == null) return;
-            SetStatus(c.FilePath);
-
-            var parts = new List<string> { c.Messages.Count + " 則訊息" };
-            if (!string.IsNullOrEmpty(c.GitBranch)) parts.Add("⎇ " + c.GitBranch);
-            if (!string.IsNullOrEmpty(c.Version)) parts.Add("v" + c.Version);
-            if (c.SkippedLines > 0) parts.Add(c.SkippedLines + " 行無法解析");
-            lblInfo.Text = string.Join("  |  ", parts);
+            try
+            {
+                using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                    return key?.GetValue("AppsUseLightTheme") is int v && v == 0;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
-        private void SetStatus(string text)
+        private static bool IsProcessElevated()
         {
-            lblStatus.Text = text;
-            lblStatus.ToolTipText = text;
+            try
+            {
+                using (var identity = WindowsIdentity.GetCurrent())
+                    return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         private static string FormatSize(long bytes)

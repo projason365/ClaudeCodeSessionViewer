@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace ClaudeCodeSessionViewer
@@ -12,9 +13,9 @@ namespace ClaudeCodeSessionViewer
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
-            // 支援以命令列參數（或檔案總管「開啟檔案」）直接指定要檢視的 jsonl
-            string startupFile = args.Length > 0 && File.Exists(args[0]) ? Path.GetFullPath(args[0]) : null;
-            Application.Run(new MainForm(startupFile));
+            // 支援以命令列參數（或檔案總管「開啟檔案」）直接指定要檢視的 jsonl，多個檔案各開一個分頁
+            var startupFiles = args.Where(File.Exists).Select(Path.GetFullPath).ToArray();
+            Application.Run(new MainForm(startupFiles));
         }
     }
 }
