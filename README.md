@@ -4,7 +4,8 @@
 
 ## 功能
 
-- 左側列出 `~/.claude/projects` 下的專案與 session，可依標題、Session ID 或專案路徑篩選
+- 左側列出 `~/.claude/projects` 下的專案與 session，可依專案路徑、標題或 Session ID 篩選；以空白分隔多個關鍵字時須全部符合（可分散在不同欄位），按 ✕ 或 Esc 清除
+- 內容搜尋：在所有 session（或左側清單目前顯示的 session）的對話內容中搜尋，可選擇一般文字、萬用字元（`*` `?`）或正規表示式；雙擊結果會開啟該 session 並捲動、標示到符合處
 - 清單可依名稱或最後修改時間排序（預設最後修改時間遞減）；再次點選目前的排序依據可切換遞增 / 遞減
 - 對話以卡片呈現：使用者提問與 Claude 的完整回合各為一張卡片
 - 工具呼叫與執行結果摺疊在一起；`Edit` 以 diff、`Bash` / `PowerShell` 以指令區塊顯示，過長的輸出會截斷
@@ -65,7 +66,9 @@ dotnet build ClaudeCodeSessionViewer.sln -c Release
 | Ctrl+Tab / Ctrl+Shift+Tab | 切換分頁 |
 | Ctrl+S | 匯出 Markdown |
 | Ctrl+, | 開啟設定 |
+| Ctrl+Shift+F | 內容搜尋 |
 | Ctrl+F | 在頁面中尋找 |
+| Esc（篩選框中） | 清除篩選 |
 
 ### 狀態列
 
