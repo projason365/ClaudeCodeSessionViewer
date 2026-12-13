@@ -61,7 +61,7 @@ namespace ClaudeCodeSessionViewer.Services
         public const int MinSearchPanelHeight = 120;
         public const int MaxSearchPanelHeight = 800;
 
-        /// <summary>內容搜尋面板高度（96 DPI 邏輯像素），拖曳分隔線時更新。不放進設定對話框，「恢復預設值」也不影響。</summary>
+        /// <summary>內容搜尋面板高度（96 DPI 邏輯像素），拖曳分隔線或在設定對話框中修改時更新。</summary>
         public int SearchPanelHeight { get; set; } = 260;
 
         // 對話內容的顯示選項，預設值與 DisplayOptions 一致

@@ -1026,6 +1026,7 @@ namespace ClaudeCodeSessionViewer
             UpdateThemeMenu();
             ApplyThemeToTabs();
             ApplySidebarWidth();
+            ApplySearchPanelHeight(); // 面板收合時不動作，下次開啟時才套用
             UpdateSortMenu();
             if (_projects.Count > 0) PopulateTree();
         }

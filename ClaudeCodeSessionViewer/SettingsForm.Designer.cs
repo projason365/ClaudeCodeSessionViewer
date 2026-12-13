@@ -31,6 +31,10 @@ namespace ClaudeCodeSessionViewer
             this.lblSidebarWidth = new System.Windows.Forms.Label();
             this.numSidebarWidth = new System.Windows.Forms.NumericUpDown();
             this.lblSidebarWidthUnit = new System.Windows.Forms.Label();
+            this.flowSearchPanelHeight = new System.Windows.Forms.FlowLayoutPanel();
+            this.lblSearchPanelHeight = new System.Windows.Forms.Label();
+            this.numSearchPanelHeight = new System.Windows.Forms.NumericUpDown();
+            this.lblSearchPanelHeightUnit = new System.Windows.Forms.Label();
             this.flowSort = new System.Windows.Forms.FlowLayoutPanel();
             this.lblSort = new System.Windows.Forms.Label();
             this.cboSortField = new System.Windows.Forms.ComboBox();
@@ -56,6 +60,8 @@ namespace ClaudeCodeSessionViewer
             this.flowLayout.SuspendLayout();
             this.flowSidebarWidth.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.numSidebarWidth)).BeginInit();
+            this.flowSearchPanelHeight.SuspendLayout();
+            ((System.ComponentModel.ISupportInitialize)(this.numSearchPanelHeight)).BeginInit();
             this.flowSort.SuspendLayout();
             this.grpContent.SuspendLayout();
             this.flowContent.SuspendLayout();
@@ -143,6 +149,7 @@ namespace ClaudeCodeSessionViewer
             this.flowLayout.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
             this.flowLayout.Controls.Add(this.chkSidebarVisible);
             this.flowLayout.Controls.Add(this.flowSidebarWidth);
+            this.flowLayout.Controls.Add(this.flowSearchPanelHeight);
             this.flowLayout.Controls.Add(this.flowSort);
             this.flowLayout.FlowDirection = System.Windows.Forms.FlowDirection.TopDown;
             this.flowLayout.Location = new System.Drawing.Point(8, 20);
@@ -193,6 +200,42 @@ namespace ClaudeCodeSessionViewer
             this.lblSidebarWidthUnit.Name = "lblSidebarWidthUnit";
             this.lblSidebarWidthUnit.TabIndex = 2;
             this.lblSidebarWidthUnit.Text = "像素（以 100% 縮放計算，拖曳分隔線也會更新）";
+            //
+            // flowSearchPanelHeight
+            //
+            this.flowSearchPanelHeight.AutoSize = true;
+            this.flowSearchPanelHeight.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+            this.flowSearchPanelHeight.Controls.Add(this.lblSearchPanelHeight);
+            this.flowSearchPanelHeight.Controls.Add(this.numSearchPanelHeight);
+            this.flowSearchPanelHeight.Controls.Add(this.lblSearchPanelHeightUnit);
+            this.flowSearchPanelHeight.Margin = new System.Windows.Forms.Padding(0);
+            this.flowSearchPanelHeight.Name = "flowSearchPanelHeight";
+            this.flowSearchPanelHeight.TabIndex = 2;
+            this.flowSearchPanelHeight.WrapContents = false;
+            //
+            // lblSearchPanelHeight
+            //
+            this.lblSearchPanelHeight.AutoSize = true;
+            this.lblSearchPanelHeight.Margin = new System.Windows.Forms.Padding(3, 6, 3, 0);
+            this.lblSearchPanelHeight.Name = "lblSearchPanelHeight";
+            this.lblSearchPanelHeight.TabIndex = 0;
+            this.lblSearchPanelHeight.Text = "搜尋面板高度：";
+            //
+            // numSearchPanelHeight
+            //
+            this.numSearchPanelHeight.Increment = new decimal(new int[] { 10, 0, 0, 0 });
+            this.numSearchPanelHeight.Name = "numSearchPanelHeight";
+            this.numSearchPanelHeight.Size = new System.Drawing.Size(80, 23);
+            this.numSearchPanelHeight.TabIndex = 1;
+            this.numSearchPanelHeight.TextAlign = System.Windows.Forms.HorizontalAlignment.Right;
+            //
+            // lblSearchPanelHeightUnit
+            //
+            this.lblSearchPanelHeightUnit.AutoSize = true;
+            this.lblSearchPanelHeightUnit.Margin = new System.Windows.Forms.Padding(3, 6, 3, 0);
+            this.lblSearchPanelHeightUnit.Name = "lblSearchPanelHeightUnit";
+            this.lblSearchPanelHeightUnit.TabIndex = 2;
+            this.lblSearchPanelHeightUnit.Text = "像素（同上，內容搜尋面板開啟時的高度）";
             //
             // flowSort
             //
@@ -412,6 +455,9 @@ namespace ClaudeCodeSessionViewer
             this.flowSidebarWidth.ResumeLayout(false);
             this.flowSidebarWidth.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)(this.numSidebarWidth)).EndInit();
+            this.flowSearchPanelHeight.ResumeLayout(false);
+            this.flowSearchPanelHeight.PerformLayout();
+            ((System.ComponentModel.ISupportInitialize)(this.numSearchPanelHeight)).EndInit();
             this.flowSort.ResumeLayout(false);
             this.flowSort.PerformLayout();
             this.grpContent.ResumeLayout(false);
@@ -442,6 +488,10 @@ namespace ClaudeCodeSessionViewer
         private System.Windows.Forms.Label lblSidebarWidth;
         private System.Windows.Forms.NumericUpDown numSidebarWidth;
         private System.Windows.Forms.Label lblSidebarWidthUnit;
+        private System.Windows.Forms.FlowLayoutPanel flowSearchPanelHeight;
+        private System.Windows.Forms.Label lblSearchPanelHeight;
+        private System.Windows.Forms.NumericUpDown numSearchPanelHeight;
+        private System.Windows.Forms.Label lblSearchPanelHeightUnit;
         private System.Windows.Forms.FlowLayoutPanel flowSort;
         private System.Windows.Forms.Label lblSort;
         private System.Windows.Forms.ComboBox cboSortField;

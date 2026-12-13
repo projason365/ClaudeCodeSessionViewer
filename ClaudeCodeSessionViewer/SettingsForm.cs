@@ -20,6 +20,8 @@ namespace ClaudeCodeSessionViewer
             cboSortOrder.Items.AddRange(new object[] { "遞增", "遞減" });           // 對應 ListSortOrder
             numSidebarWidth.Minimum = AppSettings.MinSidebarWidth;
             numSidebarWidth.Maximum = AppSettings.MaxSidebarWidth;
+            numSearchPanelHeight.Minimum = AppSettings.MinSearchPanelHeight;
+            numSearchPanelHeight.Maximum = AppSettings.MaxSearchPanelHeight;
 
             chkShowToolCalls.CheckedChanged += (s, e) => chkShowToolResults.Enabled = chkShowToolCalls.Checked;
             btnRestoreDefaults.Click += (s, e) => LoadFrom(new AppSettings());
@@ -36,6 +38,7 @@ namespace ClaudeCodeSessionViewer
             cboTheme.SelectedIndex = (int)s.Theme;
             chkSidebarVisible.Checked = s.SidebarVisible;
             numSidebarWidth.Value = Math.Max(numSidebarWidth.Minimum, Math.Min(numSidebarWidth.Maximum, s.SidebarWidth));
+            numSearchPanelHeight.Value = Math.Max(numSearchPanelHeight.Minimum, Math.Min(numSearchPanelHeight.Maximum, s.SearchPanelHeight));
             cboSortField.SelectedIndex = (int)s.SortField;
             cboSortOrder.SelectedIndex = (int)s.SortOrder;
             chkShowThinking.Checked = s.ShowThinking;
@@ -54,6 +57,7 @@ namespace ClaudeCodeSessionViewer
             s.Theme = (AppTheme)cboTheme.SelectedIndex;
             s.SidebarVisible = chkSidebarVisible.Checked;
             s.SidebarWidth = (int)numSidebarWidth.Value;
+            s.SearchPanelHeight = (int)numSearchPanelHeight.Value;
             s.SortField = (ListSortField)cboSortField.SelectedIndex;
             s.SortOrder = (ListSortOrder)cboSortOrder.SelectedIndex;
             s.ShowThinking = chkShowThinking.Checked;
