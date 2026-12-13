@@ -32,6 +32,7 @@ namespace ClaudeCodeSessionViewer
             cboScope.SelectedIndex = 0;
 
             btnSearch.Click += async (s, e) => await OnSearchClickedAsync();
+            btnClear.Click += (s, e) => ClearSearch();
             lvResults.DoubleClick += async (s, e) => await OpenSelectedAsync();
             lvResults.KeyDown += async (s, e) =>
             {
@@ -92,6 +93,28 @@ namespace ClaudeCodeSessionViewer
             _cts?.Cancel();
             base.OnFormClosing(e);
         }
+
+        private const string IdleStatus = "輸入文字後按 Enter 搜尋";
+
+        /// <summary>
+        /// 清除搜尋文字與結果，搜尋模式等選項保留（通常會沿用同樣的條件再搜一次）。
+        /// 搜尋中按下會先停止，避免背景搜尋在清除後又把結果加回清單。
+        /// </summary>
+        private void ClearSearch()
+        {
+            if (_cts != null)
+            {
+                _cts.Cancel();
+                _clearAfterStop = true; // 等搜尋真正結束再清，否則結束時的狀態文字會覆蓋清除後的狀態
+                return;
+            }
+            txtQuery.Clear();
+            lvResults.Items.Clear();
+            lblStatus.Text = IdleStatus;
+            txtQuery.Focus();
+        }
+
+        private bool _clearAfterStop;
 
         private void UpdateHint()
         {
@@ -165,6 +188,12 @@ namespace ClaudeCodeSessionViewer
                 _cts.Dispose();
                 _cts = null;
                 SetRunning(false);
+            }
+
+            if (_clearAfterStop)
+            {
+                _clearAfterStop = false;
+                ClearSearch();
             }
         }
 

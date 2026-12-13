@@ -23,6 +23,7 @@ namespace ClaudeCodeSessionViewer
             this.lblQuery = new System.Windows.Forms.Label();
             this.txtQuery = new System.Windows.Forms.TextBox();
             this.btnSearch = new System.Windows.Forms.Button();
+            this.btnClear = new System.Windows.Forms.Button();
             this.flowOptions = new System.Windows.Forms.FlowLayoutPanel();
             this.rdoPlain = new System.Windows.Forms.RadioButton();
             this.rdoWildcard = new System.Windows.Forms.RadioButton();
@@ -67,13 +68,15 @@ namespace ClaudeCodeSessionViewer
             // layoutQuery
             //
             this.layoutQuery.AutoSize = true;
-            this.layoutQuery.ColumnCount = 3;
+            this.layoutQuery.ColumnCount = 4;
             this.layoutQuery.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
             this.layoutQuery.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            this.layoutQuery.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
             this.layoutQuery.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
             this.layoutQuery.Controls.Add(this.lblQuery, 0, 0);
             this.layoutQuery.Controls.Add(this.txtQuery, 1, 0);
             this.layoutQuery.Controls.Add(this.btnSearch, 2, 0);
+            this.layoutQuery.Controls.Add(this.btnClear, 3, 0);
             this.layoutQuery.Dock = System.Windows.Forms.DockStyle.Fill;
             this.layoutQuery.Margin = new System.Windows.Forms.Padding(0);
             this.layoutQuery.Name = "layoutQuery";
@@ -103,6 +106,16 @@ namespace ClaudeCodeSessionViewer
             this.btnSearch.TabIndex = 2;
             this.btnSearch.Text = "搜尋";
             this.btnSearch.UseVisualStyleBackColor = true;
+            //
+            // btnClear
+            //
+            this.btnClear.AutoSize = true;
+            this.btnClear.Margin = new System.Windows.Forms.Padding(3, 3, 0, 3);
+            this.btnClear.MinimumSize = new System.Drawing.Size(80, 28);
+            this.btnClear.Name = "btnClear";
+            this.btnClear.TabIndex = 3;
+            this.btnClear.Text = "清除";
+            this.btnClear.UseVisualStyleBackColor = true;
             //
             // flowOptions
             //
@@ -271,6 +284,7 @@ namespace ClaudeCodeSessionViewer
         private System.Windows.Forms.Label lblQuery;
         private System.Windows.Forms.TextBox txtQuery;
         private System.Windows.Forms.Button btnSearch;
+        private System.Windows.Forms.Button btnClear;
         private System.Windows.Forms.FlowLayoutPanel flowOptions;
         private System.Windows.Forms.RadioButton rdoPlain;
         private System.Windows.Forms.RadioButton rdoWildcard;
