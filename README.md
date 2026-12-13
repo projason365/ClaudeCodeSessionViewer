@@ -12,7 +12,8 @@
 - 自動重新載入：磁碟上的 jsonl 有變更時自動更新畫面，適合追蹤進行中的 session；也可手動強制重新載入
 - 匯出 `.md`、複製 Markdown 到剪貼簿
 - 支援拖放檔案、命令列參數開檔；開啟非 Claude Code session 的檔案時會顯示警告
-- 支援高 DPI（Per-Monitor V2）與系統亮 / 暗色主題
+- 支援高 DPI（Per-Monitor V2）
+- 對話內容可選擇亮色、暗色或跟隨 Windows 的亮 / 暗色設定（工具列、清單等視窗外框維持亮色）
 
 ## 系統需求
 
