@@ -38,6 +38,9 @@ namespace ClaudeCodeSessionViewer.Services
 
         /// <summary>第一個符合處的實際文字，開啟 session 後用來在頁面中定位。</summary>
         public string MatchedText { get; set; }
+
+        /// <summary>找到的先後順序；排序值相同時以此維持穩定順序。</summary>
+        public int Order { get; set; }
     }
 
     /// <summary>

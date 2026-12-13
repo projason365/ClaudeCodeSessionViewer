@@ -17,8 +17,10 @@ namespace ClaudeCodeSessionViewer
     {
         private readonly Func<bool, List<SearchTarget>> _getTargets;
         private readonly Func<string, string, Task> _openHit;
+        private readonly SearchResultSorter _sorter = new SearchResultSorter();
         private CancellationTokenSource _cts;
         private bool _columnsSized;
+        private int _hitOrder;
 
         /// <param name="getTargets">取得搜尋範圍；參數為 true 時只取左側清單目前顯示的 session。</param>
         /// <param name="openHit">開啟 session 並標示符合文字（檔案路徑、要標示的文字）。</param>
@@ -34,6 +36,7 @@ namespace ClaudeCodeSessionViewer
             btnSearch.Click += async (s, e) => await OnSearchClickedAsync();
             btnClear.Click += (s, e) => ClearSearch();
             lvResults.DoubleClick += async (s, e) => await OpenSelectedAsync();
+            lvResults.ColumnClick += (s, e) => SortBy(e.Column);
             lvResults.KeyDown += async (s, e) =>
             {
                 if (e.KeyCode != Keys.Enter) return;
@@ -68,6 +71,18 @@ namespace ClaudeCodeSessionViewer
             colModified.Width = LogicalToDeviceUnits(110);
             colCount.Width = LogicalToDeviceUnits(60);
             colSnippet.Width = LogicalToDeviceUnits(420);
+        }
+
+        /// <summary>點選欄位標題排序；排序設定在重新搜尋與清除後保留，新結果依同樣規則插入。</summary>
+        private void SortBy(int column)
+        {
+            _sorter.OnColumnClick(column);
+            if (lvResults.ListViewItemSorter == null)
+                lvResults.ListViewItemSorter = _sorter; // 指定時會立即排序
+            else
+                lvResults.Sort();
+            _sorter.UpdateHeaderArrows(lvResults);
+            if (lvResults.SelectedItems.Count > 0) lvResults.SelectedItems[0].EnsureVisible();
         }
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -153,6 +168,7 @@ namespace ClaudeCodeSessionViewer
 
             var targets = _getTargets(cboScope.SelectedIndex == 1);
             lvResults.Items.Clear();
+            _hitOrder = 0;
             SetRunning(true);
             _cts = new CancellationTokenSource();
             var token = _cts.Token;
@@ -216,6 +232,7 @@ namespace ClaudeCodeSessionViewer
 
         private void AddResult(SearchHit hit)
         {
+            hit.Order = _hitOrder++;
             var s = hit.Target.Session;
             var item = new ListViewItem(new[]
             {
@@ -230,6 +247,7 @@ namespace ClaudeCodeSessionViewer
                 ToolTipText = s.DisplayTitle + "\n" + s.FilePath
             };
             lvResults.Items.Add(item);
+            // 已設定排序時新項目會依排序插入；第一筆結果才自動選取，之後不搶走使用者的選取
             if (lvResults.Items.Count == 1) item.Selected = true;
         }
 
