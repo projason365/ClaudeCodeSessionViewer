@@ -78,7 +78,7 @@ namespace ClaudeCodeSessionViewer
             colSnippet.Width = LogicalToDeviceUnits(420);
         }
 
-        /// <summary>點選欄位標題排序；排序設定在重新搜尋與清除後保留，新結果依同樣規則插入。</summary>
+        /// <summary>點選欄位標題排序；重新搜尋時保留排序（新結果依同樣規則插入），按「清除」才還原。</summary>
         private void SortBy(int column)
         {
             _sorter.OnColumnClick(column);
@@ -118,7 +118,7 @@ namespace ClaudeCodeSessionViewer
         private const string IdleStatus = "輸入文字後按 Enter 搜尋；雙擊結果開啟 session（可再用 Ctrl+F 在頁面中尋找），點欄位標題可排序";
 
         /// <summary>
-        /// 清除搜尋文字與結果，搜尋模式等選項保留（通常會沿用同樣的條件再搜一次）。
+        /// 清除搜尋文字、結果與欄位排序，搜尋模式等選項保留（通常會沿用同樣的條件再搜一次）。
         /// 搜尋中按鈕會停用（停止搜尋由「停止」按鈕負責），避免背景搜尋在清除後又把結果加回清單。
         /// </summary>
         private void ClearSearch()
@@ -126,6 +126,10 @@ namespace ClaudeCodeSessionViewer
             if (_cts != null) return;
             txtQuery.Clear();
             lvResults.Items.Clear();
+            // 回到依找到的順序；重新搜尋時才不會沿用上一次的排序而讓人誤以為是預設順序
+            _sorter.Reset();
+            lvResults.ListViewItemSorter = null;
+            _sorter.UpdateHeaderArrows(lvResults);
             lblStatus.Text = IdleStatus;
             txtQuery.Focus();
         }

@@ -22,6 +22,13 @@ namespace ClaudeCodeSessionViewer
         public int Column { get; private set; } = -1;
         public bool Descending { get; private set; }
 
+        /// <summary>回到未排序（依找到的順序）。</summary>
+        public void Reset()
+        {
+            Column = -1;
+            Descending = false;
+        }
+
         /// <summary>點選欄位標題：同一欄切換方向；換欄時，日期與數字預設由大到小，文字由小到大。</summary>
         public void OnColumnClick(int column)
         {
