@@ -262,6 +262,25 @@ namespace ClaudeCodeSessionViewer
             return base.ProcessCmdKey(ref msg, keyData);
         }
 
+        /// <summary>頁面中的動作連結（空白頁的說明文字）。</summary>
+        private void OnPageAction(string action)
+        {
+            switch (action)
+            {
+                case SessionTabPage.ActionShowSidebar:
+                    // 側欄已顯示時也有意義：焦點移到篩選框，直接開始找 session
+                    btnToggleSidebar.Checked = true;
+                    txtFilter.Focus();
+                    break;
+                case SessionTabPage.ActionOpenFile:
+                    ShowOpenDialog();
+                    break;
+                case SessionTabPage.ActionShortcuts:
+                    ShowShortcutHelp();
+                    break;
+            }
+        }
+
         private void ShowShortcutHelp()
         {
             using (var dlg = new ShortcutHelpForm())
@@ -380,6 +399,7 @@ namespace ClaudeCodeSessionViewer
         {
             var tab = new SessionTabPage(_environment, _renderFolder, _webBackground, !_isElevated, GlobalShortcuts);
             tab.ShortcutPressed += (s, keys) => OnPageShortcut(keys);
+            tab.ActionRequested += (s, action) => OnPageAction(action);
             tab.ApplyTheme(_settings.Theme, _webBackground);
             tab.StateChanged += (s, e) =>
             {

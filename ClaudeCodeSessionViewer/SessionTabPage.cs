@@ -64,6 +64,13 @@ namespace ClaudeCodeSessionViewer
     internal sealed class SessionTabPage : TabPage
     {
         public const string VirtualHost = "session.viewer.local";
+
+        // 頁面動作連結（見 TryHandleAction）；名稱同時是 ActionRequested 事件傳出的值
+        private const string ActionUrlPrefix = "https://" + VirtualHost + "/__action/";
+        public const string ActionShowSidebar = "show-sidebar";
+        public const string ActionOpenFile = "open-file";
+        public const string ActionShortcuts = "shortcuts";
+        private static readonly string[] KnownActions = { ActionShowSidebar, ActionOpenFile, ActionShortcuts };
         private const int MaxTabTitleLength = 28;
 
         // 由宿主注入（而非頁面自帶）的腳本不受頁面 CSP 限制；頁面本身仍維持禁止腳本。
@@ -179,6 +186,9 @@ namespace ClaudeCodeSessionViewer
         /// <summary>使用者把檔案拖放到內容區。</summary>
         public event EventHandler<string[]> FilesDropped;
 
+        /// <summary>使用者點選頁面中的動作連結；參數為 ActionShowSidebar 等名稱。</summary>
+        public event EventHandler<string> ActionRequested;
+
         /// <summary>焦點在頁面中時按下了主視窗的快速鍵。</summary>
         public event EventHandler<Keys> ShortcutPressed;
 
@@ -256,6 +266,11 @@ namespace ClaudeCodeSessionViewer
         {
             Uri uri;
             if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out uri)) return;
+            if (TryHandleAction(e.Uri))
+            {
+                e.Cancel = true;
+                return;
+            }
             if (uri.Host.Equals(VirtualHost, StringComparison.OrdinalIgnoreCase)) return;
             if (uri.Scheme == "about" || uri.Scheme == "data") return;
 
@@ -292,7 +307,26 @@ namespace ClaudeCodeSessionViewer
         private void OnNewWindowRequested(object sender, CoreWebView2NewWindowRequestedEventArgs e)
         {
             e.Handled = true;
+            // Ctrl+點選、中鍵點選連結會要求開新視窗；動作連結同樣在程式內處理，不交給外部瀏覽器
+            if (TryHandleAction(e.Uri)) return;
             OpenExternal(e.Uri);
+        }
+
+        /// <summary>
+        /// 頁面中的動作連結（例如空白頁的「開啟檔案」）。用虛擬主機下的保留路徑而非自訂協定：
+        /// 未註冊的協定可能被 WebView2 當成啟動外部程式而不經過 NavigationStarting，同主機路徑則一定會。
+        /// 頁面仍禁止腳本，連結只是一般 &lt;a&gt;，動作由宿主依白名單決定。
+        /// </summary>
+        private bool TryHandleAction(string url)
+        {
+            if (url == null || !url.StartsWith(ActionUrlPrefix, StringComparison.OrdinalIgnoreCase)) return false;
+            var action = url.Substring(ActionUrlPrefix.Length).Split('?', '#')[0];
+            if (Array.IndexOf(KnownActions, action) >= 0)
+            {
+                // 延後到導覽事件返回後再執行，避免在 WebView2 事件中開啟強制回應對話框
+                BeginInvoke((Action)(() => ActionRequested?.Invoke(this, action)));
+            }
+            return true;
         }
 
         private void OnWebMessageReceived(object sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -434,9 +468,12 @@ namespace ClaudeCodeSessionViewer
 
         private Task ShowWelcomeAsync()
         {
+            // 文字中的操作都做成連結：例如側欄收合時「從左側清單選擇」會讓人找不到清單，點選後直接開啟側欄
             var md = "<div class=\"empty\">\n\n## Claude Code Session Viewer\n\n"
-                   + "從左側選擇 session，或點選「開啟檔案」、將 `.jsonl` 拖曳到視窗中。\n\n"
-                   + "Ctrl + 點選 或 滑鼠中鍵：在新分頁開啟\n\n</div>\n";
+                   + "[從左側清單選擇 session](" + ActionUrlPrefix + ActionShowSidebar + ")，或["
+                   + "開啟檔案](" + ActionUrlPrefix + ActionOpenFile + ")、將 `.jsonl` 拖曳到視窗中。\n\n"
+                   + "清單中 Ctrl + 點選或滑鼠中鍵：在新分頁開啟　·　[查看所有快速鍵]("
+                   + ActionUrlPrefix + ActionShortcuts + ") (F1)\n\n</div>\n";
             _shownFilePath = null;
             return NavigateAsync(HtmlRenderer.Render(md, "Claude Code Session Viewer"), null);
         }
