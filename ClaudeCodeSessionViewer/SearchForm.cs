@@ -98,23 +98,16 @@ namespace ClaudeCodeSessionViewer
 
         /// <summary>
         /// 清除搜尋文字與結果，搜尋模式等選項保留（通常會沿用同樣的條件再搜一次）。
-        /// 搜尋中按下會先停止，避免背景搜尋在清除後又把結果加回清單。
+        /// 搜尋中按鈕會停用（停止搜尋由「停止」按鈕負責），避免背景搜尋在清除後又把結果加回清單。
         /// </summary>
         private void ClearSearch()
         {
-            if (_cts != null)
-            {
-                _cts.Cancel();
-                _clearAfterStop = true; // 等搜尋真正結束再清，否則結束時的狀態文字會覆蓋清除後的狀態
-                return;
-            }
+            if (_cts != null) return;
             txtQuery.Clear();
             lvResults.Items.Clear();
             lblStatus.Text = IdleStatus;
             txtQuery.Focus();
         }
-
-        private bool _clearAfterStop;
 
         private void UpdateHint()
         {
@@ -189,12 +182,6 @@ namespace ClaudeCodeSessionViewer
                 _cts = null;
                 SetRunning(false);
             }
-
-            if (_clearAfterStop)
-            {
-                _clearAfterStop = false;
-                ClearSearch();
-            }
         }
 
         /// <summary>逐一搜尋並透過 progress 回報（自動切回 UI 執行緒）；回傳失敗的 session 數。</summary>
@@ -255,9 +242,10 @@ namespace ClaudeCodeSessionViewer
 
         private void SetRunning(bool running)
         {
+            // 同一個按鈕依狀態切換「搜尋 / 停止」，Enter（AcceptButton）在搜尋中也就等於停止
             btnSearch.Text = running ? "停止" : "搜尋";
             txtQuery.Enabled = rdoPlain.Enabled = rdoWildcard.Enabled = rdoRegex.Enabled
-                = chkMatchCase.Enabled = chkIncludeTools.Enabled = cboScope.Enabled = !running;
+                = chkMatchCase.Enabled = chkIncludeTools.Enabled = cboScope.Enabled = btnClear.Enabled = !running;
             UseWaitCursor = running;
             // 等待游標不套用到結果清單，搜尋時仍可直接雙擊開啟已找到的結果
             lvResults.UseWaitCursor = false;
