@@ -41,7 +41,6 @@ namespace ClaudeCodeSessionViewer
         private int _openVersion;
         private bool _suppressTreeSelect;
         private SessionInfo _contextSession;
-        private SearchForm _searchForm;
 
         // 清單目前是否為篩選結果，以及開始篩選前（一般清單）的展開狀態
         private bool _treeFiltered;
@@ -65,6 +64,7 @@ namespace ClaudeCodeSessionViewer
             _isElevated = IsProcessElevated();
 
             SetupDragDrop();
+            searchPanel.Initialize(GetSearchTargets, OpenSearchHitAsync, () => _options);
             WireEvents();
             ApplySettingsToUi();
         }
@@ -88,6 +88,7 @@ namespace ClaudeCodeSessionViewer
             btnSettings.Click += async (s, e) => await ShowSettingsDialogAsync();
             btnToggleSidebar.CheckedChanged += (s, e) => OnSidebarToggled();
             splitContainer.SplitterMoved += (s, e) => OnSplitterMoved();
+            splitContent.SplitterMoved += (s, e) => OnSearchSplitterMoved();
             btnAutoReload.CheckedChanged += (s, e) => OnAutoReloadChanged();
             pollTimer.Tick += (s, e) => PollFileChanges();
 
@@ -137,7 +138,11 @@ namespace ClaudeCodeSessionViewer
                 e.SuppressKeyPress = true; // 避免 TextBox 發出提示音
                 ClearFilter();
             };
-            btnSearchContent.Click += (s, e) => ShowSearchDialog();
+            btnSearchContent.CheckedChanged += (s, e) =>
+            {
+                if (!_syncingUi) ShowSearchPanel(btnSearchContent.Checked);
+            };
+            searchPanel.CloseRequested += (s, e) => ShowSearchPanel(false);
             filterTimer.Tick += (s, e) =>
             {
                 filterTimer.Stop();
@@ -253,8 +258,10 @@ namespace ClaudeCodeSessionViewer
                     ExportMarkdown();
                     return true;
                 case Keys.Control | Keys.Shift | Keys.F:
-                    ShowSearchDialog();
-                    return true;                case Keys.Control | Keys.Oemcomma:
+                    // 已開啟時只把焦點移回搜尋框，不關閉，避免誤觸收起面板
+                    ShowSearchPanel(true);
+                    return true;
+                case Keys.Control | Keys.Oemcomma:
                     var settings = ShowSettingsDialogAsync();
                     return true;
             }
@@ -273,6 +280,7 @@ namespace ClaudeCodeSessionViewer
             {
                 // 依儲存的邏輯寬度重新換算，而非按比例縮放目前像素值，避免多次跨螢幕後累積捨入誤差
                 ApplySidebarWidth();
+                ApplySearchPanelHeight();
                 _dpiChanging = false;
                 // 移到 DPI 較高的螢幕時視窗會依比例放大，可能超出該螢幕的工作區
                 FitToWorkingArea(false);
@@ -899,21 +907,72 @@ namespace ClaudeCodeSessionViewer
 
         #region 內容搜尋
 
-        private void ShowSearchDialog()
+        /// <summary>
+        /// 顯示或收合內容區下方的搜尋面板。收合時保留條件與結果，再開啟可接著使用；
+        /// 開啟時焦點放到搜尋框，收合時焦點回到目前分頁。
+        /// </summary>
+        private void ShowSearchPanel(bool show)
         {
-            if (_searchForm == null || _searchForm.IsDisposed)
+            bool wasShown = !splitContent.Panel2Collapsed;
+            _syncingUi = true; // 同步工具列按鈕勾選狀態時不要再觸發本方法
+            try
             {
-                _searchForm = new SearchForm(GetSearchTargets, OpenSearchHitAsync, () => _options);
-                // 以主視窗為擁有者：永遠在主視窗之上、隨主視窗最小化與關閉
-                _searchForm.Owner = this;
-                var b = Bounds;
-                _searchForm.Location = new Point(
-                    b.Left + Math.Max(0, (b.Width - _searchForm.Width) / 2),
-                    b.Top + Math.Max(0, (b.Height - _searchForm.Height) / 2));
+                btnSearchContent.Checked = show;
             }
-            _searchForm.Show();
-            _searchForm.Activate();
-            _searchForm.FocusQuery();
+            finally
+            {
+                _syncingUi = false;
+            }
+
+            if (show)
+            {
+                if (!wasShown)
+                {
+                    splitContent.Panel2Collapsed = false;
+                    ApplySearchPanelHeight();
+                }
+                searchPanel.FocusQuery();
+            }
+            else if (wasShown)
+            {
+                splitContent.Panel2Collapsed = true;
+                ActiveTab?.Focus();
+            }
+        }
+
+        /// <summary>依設定的邏輯高度換算目前 DPI 的像素，並保留內容區的最小高度。</summary>
+        private void ApplySearchPanelHeight()
+        {
+            if (!IsHandleCreated || splitContent.Panel2Collapsed) return;
+            int panel = LogicalToDeviceUnits(_settings.SearchPanelHeight);
+            int distance = splitContent.Height - panel - splitContent.SplitterWidth;
+            distance = Math.Max(splitContent.Panel1MinSize,
+                Math.Min(distance, splitContent.Height - splitContent.Panel2MinSize - splitContent.SplitterWidth));
+
+            bool syncing = _syncingUi;
+            _syncingUi = true; // 程式設定位置也會觸發 SplitterMoved，不可回寫成設定
+            try
+            {
+                splitContent.SplitterDistance = distance;
+            }
+            catch (InvalidOperationException) { }
+            catch (ArgumentOutOfRangeException) { }
+            finally
+            {
+                _syncingUi = syncing;
+            }
+        }
+
+        /// <summary>使用者拖曳分隔線後記住面板高度（換算回 100% 縮放的邏輯像素）。</summary>
+        private void OnSearchSplitterMoved()
+        {
+            if (_syncingUi || _dpiChanging || !IsHandleCreated || splitContent.Panel2Collapsed) return;
+            int height = splitContent.Height - splitContent.SplitterDistance - splitContent.SplitterWidth;
+            height = (int)Math.Round(height * 96.0 / DeviceDpi);
+            height = Math.Max(AppSettings.MinSearchPanelHeight, Math.Min(AppSettings.MaxSearchPanelHeight, height));
+            if (height == _settings.SearchPanelHeight) return;
+            _settings.SearchPanelHeight = height;
+            _settings.Save();
         }
 
         private List<SearchTarget> GetSearchTargets(bool visibleOnly)

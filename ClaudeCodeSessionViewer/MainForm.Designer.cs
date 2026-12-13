@@ -60,6 +60,8 @@ namespace ClaudeCodeSessionViewer
             this.btnClearFilter = new System.Windows.Forms.Button();
             this.btnSearchContent = new System.Windows.Forms.ToolStripButton();
             this.tabControl = new System.Windows.Forms.TabControl();
+            this.splitContent = new System.Windows.Forms.SplitContainer();
+            this.searchPanel = new ClaudeCodeSessionViewer.SearchPanel();
             this.treeMenu = new System.Windows.Forms.ContextMenuStrip(this.components);
             this.miTreeOpen = new System.Windows.Forms.ToolStripMenuItem();
             this.miTreeOpenNewTab = new System.Windows.Forms.ToolStripMenuItem();
@@ -83,6 +85,10 @@ namespace ClaudeCodeSessionViewer
             ((System.ComponentModel.ISupportInitialize)(this.splitContainer)).BeginInit();
             this.splitContainer.Panel1.SuspendLayout();
             this.splitContainer.Panel2.SuspendLayout();
+            ((System.ComponentModel.ISupportInitialize)(this.splitContent)).BeginInit();
+            this.splitContent.Panel1.SuspendLayout();
+            this.splitContent.Panel2.SuspendLayout();
+            this.splitContent.SuspendLayout();
             this.splitContainer.SuspendLayout();
             this.treeMenu.SuspendLayout();
             this.tabMenu.SuspendLayout();
@@ -154,10 +160,11 @@ namespace ClaudeCodeSessionViewer
             //
             // btnSearchContent
             //
+            this.btnSearchContent.CheckOnClick = true;
             this.btnSearchContent.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Text;
             this.btnSearchContent.Name = "btnSearchContent";
             this.btnSearchContent.Text = "🔎 內容搜尋";
-            this.btnSearchContent.ToolTipText = "在所有 session 的對話內容中搜尋，可使用萬用字元或正規表示式 (Ctrl+Shift+F)";
+            this.btnSearchContent.ToolTipText = "顯示 / 隱藏內容區下方的搜尋面板，可在所有 session 的對話內容中搜尋 (Ctrl+Shift+F)";
             //
             // miSortName
             //
@@ -368,7 +375,7 @@ namespace ClaudeCodeSessionViewer
             //
             // splitContainer.Panel2
             //
-            this.splitContainer.Panel2.Controls.Add(this.tabControl);
+            this.splitContainer.Panel2.Controls.Add(this.splitContent);
             this.splitContainer.Panel2MinSize = 300;
             this.splitContainer.Size = new System.Drawing.Size(1280, 749);
             this.splitContainer.SplitterDistance = 340;
@@ -439,8 +446,40 @@ namespace ClaudeCodeSessionViewer
             this.tabControl.Name = "tabControl";
             this.tabControl.SelectedIndex = 0;
             this.tabControl.ShowToolTips = true;
-            this.tabControl.Size = new System.Drawing.Size(935, 749);
+            this.tabControl.Size = new System.Drawing.Size(935, 484);
             this.tabControl.TabIndex = 0;
+            //
+            // splitContent
+            //
+            // 內容在上、內容搜尋面板在下；面板預設收合，固定面板高度讓視窗縮放時只改變內容區
+            this.splitContent.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.splitContent.FixedPanel = System.Windows.Forms.FixedPanel.Panel2;
+            this.splitContent.Location = new System.Drawing.Point(0, 0);
+            this.splitContent.Name = "splitContent";
+            this.splitContent.Orientation = System.Windows.Forms.Orientation.Horizontal;
+            //
+            // splitContent.Panel1
+            //
+            this.splitContent.Panel1.Controls.Add(this.tabControl);
+            this.splitContent.Panel1MinSize = 120;
+            //
+            // splitContent.Panel2
+            //
+            this.splitContent.Panel2.Controls.Add(this.searchPanel);
+            this.splitContent.Panel2Collapsed = true;
+            this.splitContent.Panel2MinSize = 120;
+            this.splitContent.Size = new System.Drawing.Size(935, 749);
+            this.splitContent.SplitterDistance = 484;
+            this.splitContent.SplitterWidth = 5;
+            this.splitContent.TabIndex = 0;
+            //
+            // searchPanel
+            //
+            this.searchPanel.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.searchPanel.Location = new System.Drawing.Point(0, 0);
+            this.searchPanel.Name = "searchPanel";
+            this.searchPanel.Size = new System.Drawing.Size(935, 260);
+            this.searchPanel.TabIndex = 0;
             //
             // treeMenu
             //
@@ -558,6 +597,10 @@ namespace ClaudeCodeSessionViewer
             this.statusStrip.PerformLayout();
             this.splitContainer.Panel1.ResumeLayout(false);
             this.splitContainer.Panel1.PerformLayout();
+            this.splitContent.Panel1.ResumeLayout(false);
+            this.splitContent.Panel2.ResumeLayout(false);
+            ((System.ComponentModel.ISupportInitialize)(this.splitContent)).EndInit();
+            this.splitContent.ResumeLayout(false);
             this.splitContainer.Panel2.ResumeLayout(false);
             ((System.ComponentModel.ISupportInitialize)(this.splitContainer)).EndInit();
             this.splitContainer.ResumeLayout(false);
@@ -611,6 +654,8 @@ namespace ClaudeCodeSessionViewer
         private System.Windows.Forms.Button btnClearFilter;
         private System.Windows.Forms.ToolStripButton btnSearchContent;
         private System.Windows.Forms.TabControl tabControl;
+        private System.Windows.Forms.SplitContainer splitContent;
+        private ClaudeCodeSessionViewer.SearchPanel searchPanel;
         private System.Windows.Forms.ContextMenuStrip treeMenu;
         private System.Windows.Forms.ToolStripMenuItem miTreeOpen;
         private System.Windows.Forms.ToolStripMenuItem miTreeOpenNewTab;

@@ -58,6 +58,12 @@ namespace ClaudeCodeSessionViewer.Services
         /// </summary>
         public int SidebarWidth { get; set; } = DefaultSidebarWidth;
 
+        public const int MinSearchPanelHeight = 120;
+        public const int MaxSearchPanelHeight = 800;
+
+        /// <summary>內容搜尋面板高度（96 DPI 邏輯像素），拖曳分隔線時更新。不放進設定對話框，「恢復預設值」也不影響。</summary>
+        public int SearchPanelHeight { get; set; } = 260;
+
         // 對話內容的顯示選項，預設值與 DisplayOptions 一致
         public bool ShowThinking { get; set; } = true;
         public bool ShowToolCalls { get; set; } = true;
@@ -94,6 +100,7 @@ namespace ClaudeCodeSessionViewer.Services
         public void Normalize()
         {
             SidebarWidth = Math.Max(MinSidebarWidth, Math.Min(MaxSidebarWidth, SidebarWidth));
+            SearchPanelHeight = Math.Max(MinSearchPanelHeight, Math.Min(MaxSearchPanelHeight, SearchPanelHeight));
             if (!Enum.IsDefined(typeof(AppTheme), Theme)) Theme = AppTheme.System;
             if (!Enum.IsDefined(typeof(ListSortField), SortField)) SortField = ListSortField.LastModified;
             if (!Enum.IsDefined(typeof(ListSortOrder), SortOrder)) SortOrder = ListSortOrder.Descending;

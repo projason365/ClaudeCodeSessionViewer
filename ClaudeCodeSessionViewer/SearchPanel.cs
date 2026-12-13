@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,35 +9,41 @@ using ClaudeCodeSessionViewer.Services;
 namespace ClaudeCodeSessionViewer
 {
     /// <summary>
-    /// 內容搜尋對話框。採非強制回應（modeless）：使用者可一邊看搜尋結果一邊在主視窗閱讀，
-    /// 關閉時只隱藏，再次開啟可保留上次的條件與結果。
+    /// 內容搜尋面板，嵌在主視窗內容區下方。原本是浮動在主視窗上的對話框，開啟結果後會擋住內容；
+    /// 改為與內容上下並排，可以一邊看結果一邊閱讀，收合時保留條件與結果。
     /// </summary>
-    internal partial class SearchForm : Form
+    internal partial class SearchPanel : UserControl
     {
-        private readonly Func<bool, List<SearchTarget>> _getTargets;
-        private readonly Func<SearchHit, Task> _openHit;
-        private readonly Func<DisplayOptions> _getDisplayOptions;
+        // 操作說明放在狀態列而非欄位標題：標題過長會擠壓內容，也會與排序箭頭重疊
+        private const string IdleStatus = "輸入文字後按 Enter 搜尋；依目前的顯示選項搜尋畫面上呈現的內容。"
+                                        + "雙擊或 Enter 開啟 session（可再用 Ctrl+F 在頁面中尋找），點欄位標題可排序，Esc 關閉面板";
+
         private readonly SearchResultSorter _sorter = new SearchResultSorter();
+        private Func<bool, List<SearchTarget>> _getTargets;
+        private Func<SearchHit, Task> _openHit;
+        private Func<DisplayOptions> _getDisplayOptions;
         private CancellationTokenSource _cts;
         private bool _columnsSized;
         private int _hitOrder;
 
-        /// <param name="getTargets">取得搜尋範圍；參數為 true 時只取左側清單目前顯示的 session。</param>
-        /// <param name="openHit">開啟搜尋結果所屬的 session。</param>
-        /// <param name="getDisplayOptions">目前的顯示選項；搜尋畫面上實際呈現的內容，符合數才會與頁面一致。</param>
-        public SearchForm(Func<bool, List<SearchTarget>> getTargets, Func<SearchHit, Task> openHit,
-            Func<DisplayOptions> getDisplayOptions)
+        public SearchPanel()
         {
             InitializeComponent();
-            _getTargets = getTargets;
-            _openHit = openHit;
-            _getDisplayOptions = getDisplayOptions;
 
             cboScope.Items.AddRange(new object[] { "所有 session", "左側清單目前顯示的 session" });
             cboScope.SelectedIndex = 0;
+            lblStatus.Text = IdleStatus;
 
             btnSearch.Click += async (s, e) => await OnSearchClickedAsync();
             btnClear.Click += (s, e) => ClearSearch();
+            btnClose.Click += (s, e) => CloseRequested?.Invoke(this, EventArgs.Empty);
+            // 面板沒有 AcceptButton 可用，在搜尋框中按 Enter 直接搜尋
+            txtQuery.KeyDown += async (s, e) =>
+            {
+                if (e.KeyCode != Keys.Enter) return;
+                e.SuppressKeyPress = true; // 避免 TextBox 發出提示音
+                await OnSearchClickedAsync();
+            };
             lvResults.DoubleClick += async (s, e) => await OpenSelectedAsync();
             lvResults.ColumnClick += (s, e) => SortBy(e.Column);
             lvResults.KeyDown += async (s, e) =>
@@ -47,35 +52,60 @@ namespace ClaudeCodeSessionViewer
                 e.Handled = true;
                 await OpenSelectedAsync();
             };
-            rdoRegex.CheckedChanged += (s, e) => UpdateHint();
-            rdoWildcard.CheckedChanged += (s, e) => UpdateHint();
-            UpdateHint();
-            lblStatus.Text = IdleStatus;
         }
 
-        /// <summary>從主視窗再次開啟時，選取搜尋文字方便直接輸入新的條件。</summary>
+        /// <summary>使用者要求關閉面板（✕ 或 Esc）。</summary>
+        public event EventHandler CloseRequested;
+
+        /// <summary>
+        /// 設定與主視窗互動的回呼。設計工具需要無參數建構函式，因此不經由建構函式傳入。
+        /// </summary>
+        /// <param name="getTargets">取得搜尋範圍；參數為 true 時只取左側清單目前顯示的 session。</param>
+        /// <param name="openHit">開啟搜尋結果所屬的 session。</param>
+        /// <param name="getDisplayOptions">目前的顯示選項；搜尋畫面上實際呈現的內容，符合數才會與頁面一致。</param>
+        public void Initialize(Func<bool, List<SearchTarget>> getTargets, Func<SearchHit, Task> openHit,
+            Func<DisplayOptions> getDisplayOptions)
+        {
+            _getTargets = getTargets;
+            _openHit = openHit;
+            _getDisplayOptions = getDisplayOptions;
+        }
+
+        /// <summary>開啟面板時選取搜尋文字，方便直接輸入新的條件。</summary>
         public void FocusQuery()
         {
+            SizeColumns();
             txtQuery.Focus();
             txtQuery.SelectAll();
-        }
-
-        protected override void OnLoad(EventArgs e)
-        {
-            base.OnLoad(e);
-            SizeColumns();
         }
 
         /// <summary>欄寬依目前 DPI 換算；只在第一次顯示時設定，之後保留使用者調整的寬度。</summary>
         private void SizeColumns()
         {
-            if (_columnsSized) return;
+            if (_columnsSized || !IsHandleCreated) return;
             _columnsSized = true;
             colProject.Width = LogicalToDeviceUnits(200);
             colSession.Width = LogicalToDeviceUnits(220);
             colModified.Width = LogicalToDeviceUnits(110);
             colCount.Width = LogicalToDeviceUnits(60);
             colSnippet.Width = LogicalToDeviceUnits(420);
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == Keys.Escape)
+            {
+                CloseRequested?.Invoke(this, EventArgs.Empty);
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) _cts?.Cancel();
+            if (disposing && components != null) components.Dispose();
+            base.Dispose(disposing);
         }
 
         /// <summary>點選欄位標題排序；重新搜尋時保留排序（新結果依同樣規則插入），按「清除」才還原。</summary>
@@ -89,33 +119,6 @@ namespace ClaudeCodeSessionViewer
             _sorter.UpdateHeaderArrows(lvResults);
             if (lvResults.SelectedItems.Count > 0) lvResults.SelectedItems[0].EnsureVisible();
         }
-
-        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
-        {
-            if (keyData == Keys.Escape)
-            {
-                Close();
-                return true;
-            }
-            return base.ProcessCmdKey(ref msg, keyData);
-        }
-
-        protected override void OnFormClosing(FormClosingEventArgs e)
-        {
-            // 使用者關閉時改為隱藏並停止搜尋；主視窗關閉（擁有者關閉）時才真正釋放
-            if (e.CloseReason == CloseReason.UserClosing)
-            {
-                e.Cancel = true;
-                _cts?.Cancel();
-                Hide();
-                return;
-            }
-            _cts?.Cancel();
-            base.OnFormClosing(e);
-        }
-
-        // 操作說明放在狀態列而非欄位標題：標題過長會擠壓內容，也會與排序箭頭重疊
-        private const string IdleStatus = "輸入文字後按 Enter 搜尋；雙擊結果開啟 session（可再用 Ctrl+F 在頁面中尋找），點欄位標題可排序";
 
         /// <summary>
         /// 清除搜尋文字、結果與欄位排序，搜尋模式等選項保留（通常會沿用同樣的條件再搜一次）。
@@ -132,15 +135,6 @@ namespace ClaudeCodeSessionViewer
             _sorter.UpdateHeaderArrows(lvResults);
             lblStatus.Text = IdleStatus;
             txtQuery.Focus();
-        }
-
-        private void UpdateHint()
-        {
-            var mode = rdoRegex.Checked ? "使用 .NET 正規表示式語法，例如 git\\s+(commit|push)"
-                     : rdoWildcard.Checked ? "* 代表任意多個字元，? 代表單一字元，例如 commit*push"
-                     : "搜尋完整的文字片段（含空白）";
-            // 說明搜尋範圍，避免使用者以為隱藏的內容（例如系統訊息）也會被搜尋
-            lblHint.Text = mode + "。依目前的顯示選項搜尋畫面上呈現的內容，被隱藏或截斷的部分不列入";
         }
 
         private SearchQuery ReadQuery()
@@ -162,6 +156,7 @@ namespace ClaudeCodeSessionViewer
                 _cts.Cancel();
                 return;
             }
+            if (_getTargets == null) return;
 
             var query = ReadQuery();
             Regex regex;
@@ -173,7 +168,7 @@ namespace ClaudeCodeSessionViewer
             {
                 MessageBox.Show(this, query.Mode == SearchMode.Regex && !string.IsNullOrEmpty(query.Text)
                     ? "正規表示式語法錯誤：\n" + ex.Message : ex.Message,
-                    Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    "內容搜尋", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 txtQuery.Focus();
                 return;
             }
@@ -206,7 +201,7 @@ namespace ClaudeCodeSessionViewer
                 lblStatus.Text = string.Format("{0}：已搜尋 {1} / {2} 個 session，找到 {3} 個{4}{5}",
                     token.IsCancellationRequested ? "已停止" : "完成", done, targets.Count, found,
                     failed > 0 ? "（" + failed + " 個無法讀取或比對逾時）" : "",
-                    found > 0 ? "；雙擊結果開啟 session（可再用 Ctrl+F 在頁面中尋找）" : "");
+                    found > 0 ? "；雙擊或 Enter 開啟 session（可再用 Ctrl+F 在頁面中尋找）" : "");
             }
             finally
             {
@@ -269,13 +264,15 @@ namespace ClaudeCodeSessionViewer
 
         private async Task OpenSelectedAsync()
         {
-            if (lvResults.SelectedItems.Count == 0) return;
+            if (lvResults.SelectedItems.Count == 0 || _openHit == null) return;
             await _openHit((SearchHit)lvResults.SelectedItems[0].Tag);
+            // 焦點留在結果清單，可直接用方向鍵移到下一筆再按 Enter 開啟
+            lvResults.Focus();
         }
 
         private void SetRunning(bool running)
         {
-            // 同一個按鈕依狀態切換「搜尋 / 停止」，Enter（AcceptButton）在搜尋中也就等於停止
+            // 同一個按鈕依狀態切換「搜尋 / 停止」
             btnSearch.Text = running ? "停止" : "搜尋";
             txtQuery.Enabled = rdoPlain.Enabled = rdoWildcard.Enabled = rdoRegex.Enabled
                 = chkMatchCase.Enabled = chkIncludeTools.Enabled = cboScope.Enabled = btnClear.Enabled = !running;
