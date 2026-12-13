@@ -136,6 +136,45 @@ namespace ClaudeCodeSessionViewer.Services
                     if (info.AiTitle != null && info.Cwd != null && info.FirstPrompt != null) break;
                 }
             }
+
+            // Claude Code 會隨對話進行持續寫入新的 ai-title，檢視器分頁顯示的是最後一個；
+            // 清單也取最後一個，兩邊標題才會一致，篩選時比對的也才是使用者看到的標題
+            var latest = ReadLatestAiTitle(info.FilePath);
+            if (latest != null) info.AiTitle = latest;
+        }
+
+        // 由小到大逐步擴大讀取範圍：ai-title 每個回合都會寫一次，多數檔案在最後 64KB 內就找得到；
+        // 只有結尾是大型工具輸出或截圖（單行可達數百 KB）時才需要讀更多
+        private static readonly int[] TailChunkSizes = { 64 * 1024, 1024 * 1024, 8 * 1024 * 1024 };
+
+        /// <summary>從檔案結尾往前找最後一筆 ai-title，避免為了標題讀完整個大型檔案。</summary>
+        private static string ReadLatestAiTitle(string path)
+        {
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                foreach (var size in TailChunkSizes)
+                {
+                    long start = Math.Max(0, fs.Length - size);
+                    fs.Seek(start, SeekOrigin.Begin);
+                    var buffer = new byte[fs.Length - start];
+                    int read = 0, n;
+                    while (read < buffer.Length && (n = fs.Read(buffer, read, buffer.Length - read)) > 0) read += n;
+
+                    var lines = new UTF8Encoding(false).GetString(buffer, 0, read).Split('\n');
+                    // 從檔案中間開始讀時，第一行可能是被切斷的半行（甚至切在 UTF-8 字元中間），不使用
+                    int first = start > 0 ? 1 : 0;
+                    for (int i = lines.Length - 1; i >= first; i--)
+                    {
+                        if (!lines[i].Contains("\"ai-title\"")) continue;
+                        var o = TryParse(lines[i]);
+                        var title = o == null ? null : OneLine(JsonUtil.Str(o["aiTitle"]), 200);
+                        if (title != null) return title;
+                    }
+
+                    if (start == 0) break; // 已讀完整個檔案
+                }
+            }
+            return null;
         }
 
         /// <summary>取得使用者真正輸入的文字；略過以 '&lt;' 開頭的系統注入內容（指令標籤、提醒等）。</summary>
