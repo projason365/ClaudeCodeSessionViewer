@@ -32,6 +32,10 @@ namespace ClaudeCodeSessionViewer
             this.miShowToolResults = new System.Windows.Forms.ToolStripMenuItem();
             this.miShowSidechain = new System.Windows.Forms.ToolStripMenuItem();
             this.miShowMeta = new System.Windows.Forms.ToolStripMenuItem();
+            this.ddTheme = new System.Windows.Forms.ToolStripDropDownButton();
+            this.miThemeSystem = new System.Windows.Forms.ToolStripMenuItem();
+            this.miThemeLight = new System.Windows.Forms.ToolStripMenuItem();
+            this.miThemeDark = new System.Windows.Forms.ToolStripMenuItem();
             this.sep3 = new System.Windows.Forms.ToolStripSeparator();
             this.btnExport = new System.Windows.Forms.ToolStripButton();
             this.btnCopy = new System.Windows.Forms.ToolStripButton();
@@ -87,6 +91,7 @@ namespace ClaudeCodeSessionViewer
             this.btnAutoReload,
             this.sep2,
             this.ddOptions,
+            this.ddTheme,
             this.sep3,
             this.btnExport,
             this.btnCopy,
@@ -186,6 +191,32 @@ namespace ClaudeCodeSessionViewer
             this.miShowMeta.CheckOnClick = true;
             this.miShowMeta.Name = "miShowMeta";
             this.miShowMeta.Text = "系統 / Meta 訊息";
+            //
+            // ddTheme
+            //
+            this.ddTheme.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Text;
+            this.ddTheme.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
+            this.miThemeSystem,
+            this.miThemeLight,
+            this.miThemeDark});
+            this.ddTheme.Name = "ddTheme";
+            this.ddTheme.Text = "🎨 主題";
+            this.ddTheme.ToolTipText = "對話內容的配色（視窗外框維持亮色）";
+            //
+            // miThemeSystem
+            //
+            this.miThemeSystem.Name = "miThemeSystem";
+            this.miThemeSystem.Text = "跟隨 Windows 的亮 / 暗色設定";
+            //
+            // miThemeLight
+            //
+            this.miThemeLight.Name = "miThemeLight";
+            this.miThemeLight.Text = "亮色";
+            //
+            // miThemeDark
+            //
+            this.miThemeDark.Name = "miThemeDark";
+            this.miThemeDark.Text = "暗色";
             //
             // btnExport
             //
@@ -455,6 +486,10 @@ namespace ClaudeCodeSessionViewer
         private System.Windows.Forms.ToolStripMenuItem miShowToolResults;
         private System.Windows.Forms.ToolStripMenuItem miShowSidechain;
         private System.Windows.Forms.ToolStripMenuItem miShowMeta;
+        private System.Windows.Forms.ToolStripDropDownButton ddTheme;
+        private System.Windows.Forms.ToolStripMenuItem miThemeSystem;
+        private System.Windows.Forms.ToolStripMenuItem miThemeLight;
+        private System.Windows.Forms.ToolStripMenuItem miThemeDark;
         private System.Windows.Forms.ToolStripSeparator sep3;
         private System.Windows.Forms.ToolStripButton btnExport;
         private System.Windows.Forms.ToolStripButton btnCopy;

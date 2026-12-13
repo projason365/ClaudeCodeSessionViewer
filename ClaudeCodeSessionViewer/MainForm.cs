@@ -24,8 +24,9 @@ namespace ClaudeCodeSessionViewer
         private readonly string[] _startupFiles;
         private readonly string _renderFolder;
         private readonly DisplayOptions _options = new DisplayOptions();
-        private readonly Color _webBackground;
+        private readonly AppSettings _settings = AppSettings.Load();
         private readonly bool _isElevated;
+        private Color _webBackground;
 
         private Task<CoreWebView2Environment> _environment;
         private List<ProjectInfo> _projects = new List<ProjectInfo>();
@@ -50,15 +51,20 @@ namespace ClaudeCodeSessionViewer
             _renderFolder = Path.Combine(Path.GetTempPath(), "ClaudeCodeSessionViewer",
                 Process.GetCurrentProcess().Id.ToString());
 
-            // 頁面載入前 WebView2 會先顯示背景色；暗色主題下預設白底會閃一下，配合頁面 CSS 的背景色
-            _webBackground = IsSystemDarkTheme() ? Color.FromArgb(15, 17, 21) : Color.White;
+            _webBackground = ResolveBackground(_settings.Theme);
             _isElevated = IsProcessElevated();
+            UpdateThemeMenu();
 
             SetupDragDrop();
             WireEvents();
+
+            // 事件接好後再還原，讓按鈕文字與輪詢計時器經由同一路徑同步更新
+            btnAutoReload.Checked = _settings.AutoReload;
+            OnAutoReloadChanged();
         }
 
-        private SessionTabPage ActiveTab => tabControl.SelectedTab as SessionTabPage;
+        // TabControl 在建立 handle 前且沒有分頁時，存取 SelectedTab 會在內部丟出 NullReferenceException
+        private SessionTabPage ActiveTab => tabControl.TabCount == 0 ? null : tabControl.SelectedTab as SessionTabPage;
 
         private IEnumerable<SessionTabPage> Tabs => tabControl.TabPages.OfType<SessionTabPage>();
 
@@ -79,6 +85,11 @@ namespace ClaudeCodeSessionViewer
 
             foreach (var item in new[] { miShowThinking, miShowToolCalls, miShowToolResults, miShowSidechain, miShowMeta })
                 item.CheckedChanged += async (s, e) => await OnOptionsChangedAsync();
+
+            miThemeSystem.Click += (s, e) => SetTheme(AppTheme.System);
+            miThemeLight.Click += (s, e) => SetTheme(AppTheme.Light);
+            miThemeDark.Click += (s, e) => SetTheme(AppTheme.Dark);
+            SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
 
             // 勾選選項時不要自動關閉選單，方便一次切換多個選項
             ddOptions.DropDown.Closing += (s, e) =>
@@ -148,6 +159,8 @@ namespace ClaudeCodeSessionViewer
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             base.OnFormClosed(e);
+            // SystemEvents 是靜態事件，不取消訂閱會讓表單無法被回收
+            SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
             try
             {
                 if (Directory.Exists(_renderFolder)) Directory.Delete(_renderFolder, true);
@@ -275,6 +288,7 @@ namespace ClaudeCodeSessionViewer
         private SessionTabPage CreateTab()
         {
             var tab = new SessionTabPage(_environment, _renderFolder, _webBackground, !_isElevated);
+            tab.ApplyTheme(_settings.Theme, _webBackground);
             tab.StateChanged += (s, e) =>
             {
                 if (s == ActiveTab) UpdateActiveTabUi();
@@ -466,7 +480,14 @@ namespace ClaudeCodeSessionViewer
             bool on = btnAutoReload.Checked;
             btnAutoReload.Text = on ? "⏱ 自動重新載入：開" : "⏱ 自動重新載入：關";
             pollTimer.Enabled = on;
-            if (on) PollFileChanges();
+            // 啟動時還原設定也會走到這裡，值相同就不重寫設定檔
+            if (_settings.AutoReload != on)
+            {
+                _settings.AutoReload = on;
+                _settings.Save();
+            }
+            // 建構函式還原設定時表單尚未顯示、也還沒有分頁，不需要立即檢查
+            if (on && IsHandleCreated) PollFileChanges();
         }
 
         /// <summary>
@@ -647,6 +668,51 @@ namespace ClaudeCodeSessionViewer
         private static bool Contains(string text, string filter)
         {
             return text != null && text.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        #endregion
+
+        #region 主題
+
+        private void SetTheme(AppTheme theme)
+        {
+            if (_settings.Theme == theme) return;
+            _settings.Theme = theme;
+            _settings.Save();
+            UpdateThemeMenu();
+            ApplyThemeToTabs();
+        }
+
+        private void ApplyThemeToTabs()
+        {
+            _webBackground = ResolveBackground(_settings.Theme);
+            foreach (var tab in Tabs)
+                tab.ApplyTheme(_settings.Theme, _webBackground);
+        }
+
+        private void UpdateThemeMenu()
+        {
+            miThemeSystem.Checked = _settings.Theme == AppTheme.System;
+            miThemeLight.Checked = _settings.Theme == AppTheme.Light;
+            miThemeDark.Checked = _settings.Theme == AppTheme.Dark;
+        }
+
+        /// <summary>
+        /// 跟隨 Windows 時，頁面配色由 WebView2 自動切換，但載入前的底色是程式指定的，
+        /// 需在 Windows 切換亮 / 暗色時重新計算，否則之後切換頁面會閃出舊主題的底色。
+        /// </summary>
+        private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
+        {
+            if (e.Category != UserPreferenceCategory.General || _settings.Theme != AppTheme.System) return;
+            if (IsDisposed || !IsHandleCreated) return;
+            BeginInvoke((Action)ApplyThemeToTabs);
+        }
+
+        /// <summary>頁面載入前 WebView2 先顯示的底色，與 viewer.css 的 --bg 一致以免閃爍。</summary>
+        private static Color ResolveBackground(AppTheme theme)
+        {
+            bool dark = theme == AppTheme.Dark || (theme == AppTheme.System && IsSystemDarkTheme());
+            return dark ? Color.FromArgb(15, 17, 21) : Color.FromArgb(246, 247, 249);
         }
 
         #endregion

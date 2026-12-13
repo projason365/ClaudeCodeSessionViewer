@@ -107,6 +107,7 @@ namespace ClaudeCodeSessionViewer
         private readonly string _renderFolder;
         private readonly Task _init;
 
+        private CoreWebView2PreferredColorScheme _colorScheme = CoreWebView2PreferredColorScheme.Auto;
         private FileSnapshot _snapshot;
         private string _shownFilePath;
         private string _shownOptionsKey;
@@ -174,6 +175,7 @@ namespace ClaudeCodeSessionViewer
             {
                 await _webView.EnsureCoreWebView2Async(env);
                 var core = _webView.CoreWebView2;
+                ApplyColorScheme(core);
                 core.SetVirtualHostNameToFolderMapping(VirtualHost, _renderFolder, CoreWebView2HostResourceAccessKind.DenyCors);
                 core.Settings.AreDefaultScriptDialogsEnabled = false;
                 core.Settings.IsWebMessageEnabled = true;
@@ -187,6 +189,35 @@ namespace ClaudeCodeSessionViewer
             {
                 // 分頁在初始化完成前就被關閉等情況；之後的渲染會因 CoreWebView2 為 null 而略過，不讓例外拖垮程式
                 LastError = "WebView2 初始化失敗：" + ex.Message;
+            }
+        }
+
+        /// <summary>
+        /// 套用主題。頁面 CSS 以 prefers-color-scheme 切換配色，這裡透過 WebView2 的 PreferredColorScheme
+        /// 決定該媒體查詢的結果，因此不必重新渲染頁面，已開啟的內容會立即換色。
+        /// </summary>
+        /// <param name="background">頁面載入前顯示的底色，須與主題一致以免切換頁面時閃白或閃黑。</param>
+        public void ApplyTheme(AppTheme theme, Color background)
+        {
+            _colorScheme = theme == AppTheme.Light ? CoreWebView2PreferredColorScheme.Light
+                         : theme == AppTheme.Dark ? CoreWebView2PreferredColorScheme.Dark
+                         : CoreWebView2PreferredColorScheme.Auto;
+            _webView.DefaultBackgroundColor = background;
+
+            // 尚未初始化完成時，由 InitializeAsync 套用暫存的設定
+            var core = _webView.CoreWebView2;
+            if (core != null) ApplyColorScheme(core);
+        }
+
+        private void ApplyColorScheme(CoreWebView2 core)
+        {
+            try
+            {
+                core.Profile.PreferredColorScheme = _colorScheme;
+            }
+            catch (Exception)
+            {
+                // 舊版 WebView2 Runtime 不支援 Profile API，維持跟隨系統
             }
         }
 
