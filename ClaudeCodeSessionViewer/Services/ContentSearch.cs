@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -35,8 +36,14 @@ namespace ClaudeCodeSessionViewer.Services
         /// <summary>第一個符合處前後的單行內容摘要。</summary>
         public string Snippet { get; set; }
 
-        /// <summary>第一個符合處的實際文字，開啟 session 後用來在頁面中定位。</summary>
-        public string MatchedText { get; set; }
+        /// <summary>
+        /// 所有符合處的不重複文字（依出現順序）。正規表示式與萬用字元的每個符合處文字可能不同，
+        /// 開啟 session 後以這份清單在頁面中標示全部符合處。
+        /// </summary>
+        public List<string> MatchedTexts { get; } = new List<string>();
+
+        /// <summary>搜尋時是否區分大小寫；頁面標示須採用相同規則，標示數才會與符合數一致。</summary>
+        public bool MatchCase { get; set; }
 
         /// <summary>找到的先後順序；排序值相同時以此維持穩定順序。</summary>
         public int Order { get; set; }
@@ -51,6 +58,9 @@ namespace ClaudeCodeSessionViewer.Services
     {
         private const int SnippetContext = 40;
         private const int MaxCountPerSession = 9999;
+
+        // 不重複的符合文字上限；寬鬆的正規表示式（例如 \w+）可能產生大量不同字串，交給頁面標示前先限制數量
+        private const int MaxDistinctTexts = 100;
 
         // 防止使用者輸入的正規表示式發生災難性回溯而卡住搜尋
         private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(2);
@@ -100,14 +110,20 @@ namespace ClaudeCodeSessionViewer.Services
             while (m.Success && m.Length == 0) m = m.NextMatch();
             if (!m.Success) return null;
 
+            bool matchCase = (regex.Options & RegexOptions.IgnoreCase) == 0;
             var hit = new SearchHit
             {
                 Target = target,
                 Snippet = MakeSnippet(text, m.Index, m.Length),
-                MatchedText = m.Value
+                MatchCase = matchCase
             };
+            var seen = new HashSet<string>(matchCase ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
             for (; m.Success && hit.Count < MaxCountPerSession; m = m.NextMatch())
-                if (m.Length > 0) hit.Count++;
+            {
+                if (m.Length == 0) continue;
+                hit.Count++;
+                if (hit.MatchedTexts.Count < MaxDistinctTexts && seen.Add(m.Value)) hit.MatchedTexts.Add(m.Value);
+            }
             return hit;
         }
 

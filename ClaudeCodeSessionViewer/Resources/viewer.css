@@ -144,12 +144,16 @@ blockquote {
   color: var(--muted);
 }
 
-/* 內容搜尋的符合處；亮暗色主題都用高對比的黃底深字 */
+/* 內容搜尋的符合處；亮暗色主題都用高對比的黃底深字，目前所在處以橘色區分（與瀏覽器頁面尋找的慣例一致） */
 mark.search-hit {
   background: #ffd33d;
   color: #1f2328;
   border-radius: 2px;
   box-shadow: 0 0 0 2px #ffd33d;
+}
+mark.search-hit.current {
+  background: #ff9632;
+  box-shadow: 0 0 0 2px #ff9632;
 }
 
 .empty {

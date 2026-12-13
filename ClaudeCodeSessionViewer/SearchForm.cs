@@ -16,7 +16,7 @@ namespace ClaudeCodeSessionViewer
     internal partial class SearchForm : Form
     {
         private readonly Func<bool, List<SearchTarget>> _getTargets;
-        private readonly Func<string, string, Task> _openHit;
+        private readonly Func<SearchHit, Task> _openHit;
         private readonly Func<DisplayOptions> _getDisplayOptions;
         private readonly SearchResultSorter _sorter = new SearchResultSorter();
         private CancellationTokenSource _cts;
@@ -24,9 +24,9 @@ namespace ClaudeCodeSessionViewer
         private int _hitOrder;
 
         /// <param name="getTargets">取得搜尋範圍；參數為 true 時只取左側清單目前顯示的 session。</param>
-        /// <param name="openHit">開啟 session 並標示符合文字（檔案路徑、要標示的文字）。</param>
+        /// <param name="openHit">開啟搜尋結果所屬的 session，並標示其中所有符合處。</param>
         /// <param name="getDisplayOptions">目前的顯示選項；搜尋畫面上實際呈現的內容，符合數才會與頁面一致。</param>
-        public SearchForm(Func<bool, List<SearchTarget>> getTargets, Func<string, string, Task> openHit,
+        public SearchForm(Func<bool, List<SearchTarget>> getTargets, Func<SearchHit, Task> openHit,
             Func<DisplayOptions> getDisplayOptions)
         {
             InitializeComponent();
@@ -266,8 +266,7 @@ namespace ClaudeCodeSessionViewer
         private async Task OpenSelectedAsync()
         {
             if (lvResults.SelectedItems.Count == 0) return;
-            var hit = (SearchHit)lvResults.SelectedItems[0].Tag;
-            await _openHit(hit.Target.Session.FilePath, hit.MatchedText);
+            await _openHit((SearchHit)lvResults.SelectedItems[0].Tag);
         }
 
         private void SetRunning(bool running)
