@@ -254,19 +254,7 @@ namespace ClaudeCodeSessionViewer
                     return true;
                 case Keys.Control | Keys.Shift | Keys.F:
                     ShowSearchDialog();
-                    return true;
-                // 只在目前分頁有搜尋標示時攔截，否則交還給 WebView2（例如 F3 / Esc 用於頁面內建的尋找列）
-                case Keys.F3:
-                case Keys.Shift | Keys.F3:
-                    if (ActiveTab?.HasHighlight != true) break;
-                    var move = ActiveTab.MoveHighlightAsync((keyData & Keys.Shift) != 0 ? -1 : 1);
-                    return true;
-                case Keys.Escape:
-                    // 篩選框中的 Esc 保留給清除篩選
-                    if (txtFilter.Focused || ActiveTab?.HasHighlight != true) break;
-                    var clear = ActiveTab.ClearHighlightAsync();
-                    return true;
-                case Keys.Control | Keys.Oemcomma:
+                    return true;                case Keys.Control | Keys.Oemcomma:
                     var settings = ShowSettingsDialogAsync();
                     return true;
             }
@@ -334,9 +322,7 @@ namespace ClaudeCodeSessionViewer
             {
                 SyncListTitle(((SessionTabPage)s).Conversation);
                 if (s == ActiveTab) UpdateActiveTabUi();
-            };
-            tab.HighlightChanged += (s, state) => OnHighlightChanged((SessionTabPage)s, state);
-            tab.FilesDropped += async (s, files) => await OpenFilesAsync(files);
+            };            tab.FilesDropped += async (s, files) => await OpenFilesAsync(files);
             tabControl.TabPages.Add(tab);
             // 新分頁一律切換過去：WebView2 需要可見的控制項 handle 才能完成初始化
             tabControl.SelectedTab = tab;
@@ -917,7 +903,7 @@ namespace ClaudeCodeSessionViewer
         {
             if (_searchForm == null || _searchForm.IsDisposed)
             {
-                _searchForm = new SearchForm(GetSearchTargets, OpenAndHighlightAsync, () => _options);
+                _searchForm = new SearchForm(GetSearchTargets, OpenSearchHitAsync, () => _options);
                 // 以主視窗為擁有者：永遠在主視窗之上、隨主視窗最小化與關閉
                 _searchForm.Owner = this;
                 var b = Bounds;
@@ -940,24 +926,13 @@ namespace ClaudeCodeSessionViewer
             return items.SelectMany(i => i.Value.Select(s => new SearchTarget { Project = i.Key, Session = s })).ToList();
         }
 
-        /// <summary>在新分頁開啟（已開啟則切換過去）並標示所有符合處，捲到第一處。</summary>
-        private async Task OpenAndHighlightAsync(SearchHit hit)
+        /// <summary>
+        /// 在新分頁開啟搜尋結果所屬的 session（已開啟則切換過去）。
+        /// 不另外標示關鍵字：頁面內建的尋找 (Ctrl+F) 已能標示與跳轉，且符合數與內容搜尋一致。
+        /// </summary>
+        private Task OpenSearchHitAsync(SearchHit hit)
         {
-            var tab = await OpenFileAsync(hit.Target.Session.FilePath, true);
-            if (tab == null) return;
-            tab.RequestHighlight(hit.MatchedTexts, hit.MatchCase);
-        }
-
-        private void OnHighlightChanged(SessionTabPage tab, HighlightState state)
-        {
-            if (tab != ActiveTab) return;
-            if (state.Cleared)
-                SetStatus("已清除搜尋標示");
-            else if (state.Total == 0)
-                SetStatus("無法在頁面中標示符合的文字（符合處跨越格式或段落，可改用 Ctrl+F 尋找）");
-            else
-                SetStatus(string.Format("搜尋結果：第 {0} / {1} 處　F3 下一處、Shift+F3 上一處、Esc 清除標示",
-                    state.Index + 1, state.Total));
+            return OpenFileAsync(hit.Target.Session.FilePath, true);
         }
 
         #endregion

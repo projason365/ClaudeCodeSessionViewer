@@ -24,7 +24,7 @@ namespace ClaudeCodeSessionViewer
         private int _hitOrder;
 
         /// <param name="getTargets">取得搜尋範圍；參數為 true 時只取左側清單目前顯示的 session。</param>
-        /// <param name="openHit">開啟搜尋結果所屬的 session，並標示其中所有符合處。</param>
+        /// <param name="openHit">開啟搜尋結果所屬的 session。</param>
         /// <param name="getDisplayOptions">目前的顯示選項；搜尋畫面上實際呈現的內容，符合數才會與頁面一致。</param>
         public SearchForm(Func<bool, List<SearchTarget>> getTargets, Func<SearchHit, Task> openHit,
             Func<DisplayOptions> getDisplayOptions)
@@ -115,7 +115,7 @@ namespace ClaudeCodeSessionViewer
         }
 
         // 操作說明放在狀態列而非欄位標題：標題過長會擠壓內容，也會與排序箭頭重疊
-        private const string IdleStatus = "輸入文字後按 Enter 搜尋；雙擊結果開啟並標示，點欄位標題可排序";
+        private const string IdleStatus = "輸入文字後按 Enter 搜尋；雙擊結果開啟 session（可再用 Ctrl+F 在頁面中尋找），點欄位標題可排序";
 
         /// <summary>
         /// 清除搜尋文字與結果，搜尋模式等選項保留（通常會沿用同樣的條件再搜一次）。
@@ -202,7 +202,7 @@ namespace ClaudeCodeSessionViewer
                 lblStatus.Text = string.Format("{0}：已搜尋 {1} / {2} 個 session，找到 {3} 個{4}{5}",
                     token.IsCancellationRequested ? "已停止" : "完成", done, targets.Count, found,
                     failed > 0 ? "（" + failed + " 個無法讀取或比對逾時）" : "",
-                    found > 0 ? "；雙擊結果開啟並標示，點欄位標題可排序" : "");
+                    found > 0 ? "；雙擊結果開啟 session（可再用 Ctrl+F 在頁面中尋找）" : "");
             }
             finally
             {

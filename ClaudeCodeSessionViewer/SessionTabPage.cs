@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
@@ -35,18 +34,6 @@ namespace ClaudeCodeSessionViewer
         }
 
         public bool SameAs(FileSnapshot other) => Length == other.Length && LastWriteUtc == other.LastWriteUtc;
-    }
-
-    /// <summary>頁面中搜尋標示的狀態。</summary>
-    internal sealed class HighlightState
-    {
-        /// <summary>目前所在的符合處（從 0 起算）；沒有標示時為 -1。</summary>
-        public int Index { get; set; }
-
-        public int Total { get; set; }
-
-        /// <summary>使用者清除了標示。</summary>
-        public bool Cleared { get; set; }
     }
 
     /// <summary>解析完成、尚未顯示的 session，連同解析前的檔案快照。</summary>
@@ -89,10 +76,6 @@ namespace ClaudeCodeSessionViewer
     e.preventDefault();
     if (e.dataTransfer.files.length) chrome.webview.postMessageWithAdditionalObjects('files-dropped', e.dataTransfer.files);
   });
-  // Esc 不一定會被 WebView2 轉送給宿主的快速鍵處理，在頁面內直接通知宿主清除搜尋標示
-  window.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && document.querySelector('mark.search-hit')) chrome.webview.postMessage('clear-highlight');
-  });
 })();";
 
         // 重新渲染前記錄捲動位置與展開中的區塊；原本捲到底部時（例如追蹤進行中的 session）重新載入後也維持在底部
@@ -116,64 +99,6 @@ namespace ClaudeCodeSessionViewer
   apply(); setTimeout(apply, 150); setTimeout(apply, 600);
 }";
 
-        // 搜尋標示：以 <mark> 標示所有符合文字，目前所在處加上 current 樣式，並可前後跳轉。
-        // 狀態掛在 window 上，跳轉時不必重新標示；每次呼叫都重新定義，頁面重新載入後也能直接使用。
-        // 只在單一文字節點內比對：跨越行內格式（例如粗體中間）的符合處無法以單一 <mark> 包住。
-        private const string HighlightLibrary = @"window.__ccsvHL = {
-  marks: [], index: -1,
-  clear: function () {
-    document.querySelectorAll('mark.search-hit').forEach(function (m) {
-      var p = m.parentNode; p.replaceChild(document.createTextNode(m.textContent), m); p.normalize();
-    });
-    this.marks = []; this.index = -1;
-  },
-  apply: function (terms, matchCase, index, scroll) {
-    this.clear();
-    var keys = terms.map(function (t) { return matchCase ? t : t.toLowerCase(); });
-    var nodes = [], w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), n;
-    while ((n = w.nextNode())) nodes.push(n);
-    var marks = [];
-    nodes.forEach(function (node) {
-      var cur = node;
-      while (cur && cur.nodeValue.length) {
-        var text = matchCase ? cur.nodeValue : cur.nodeValue.toLowerCase(), best = -1, len = 0;
-        // 同一位置有多個候選時取最長的，避免較短的字串搶先標示而切斷較長的符合處
-        for (var k = 0; k < keys.length; k++) {
-          var i = text.indexOf(keys[k]);
-          if (i >= 0 && (best < 0 || i < best || (i === best && keys[k].length > len))) { best = i; len = keys[k].length; }
-        }
-        if (best < 0) break;
-        var hit = best > 0 ? cur.splitText(best) : cur;
-        var rest = hit.splitText(len);
-        var mark = document.createElement('mark'); mark.className = 'search-hit';
-        hit.parentNode.replaceChild(mark, hit); mark.appendChild(hit);
-        marks.push(mark);
-        cur = rest;
-      }
-    });
-    this.marks = marks;
-    if (!marks.length) return { index: -1, total: 0 };
-    return this.go(Math.min(Math.max(index, 0), marks.length - 1), scroll);
-  },
-  go: function (i, scroll) {
-    var m = this.marks;
-    if (!m.length) return { index: -1, total: 0 };
-    i = ((i % m.length) + m.length) % m.length;
-    if (this.index >= 0 && m[this.index]) m[this.index].classList.remove('current');
-    this.index = i;
-    var mark = m[i];
-    mark.classList.add('current');
-    if (scroll) {
-      for (var p = mark.parentNode; p; p = p.parentNode) if (p.tagName === 'DETAILS') p.open = true;
-      // 圖片解碼完成後版面高度會改變，延遲再捲動一次確保停在正確位置
-      var to = function () { mark.scrollIntoView({ block: 'center' }); };
-      to(); setTimeout(to, 300); setTimeout(to, 900);
-    }
-    return { index: i, total: m.length };
-  },
-  move: function (d) { return this.marks.length ? this.go(this.index + d, true) : { index: -1, total: 0 }; }
-};";
-
         private static int _nextId;
 
         private readonly int _id = Interlocked.Increment(ref _nextId);
@@ -187,13 +112,6 @@ namespace ClaudeCodeSessionViewer
         private string _shownFilePath;
         private string _shownOptionsKey;
         private string _pendingRestoreScript;
-        private bool _navigating;
-
-        // 目前的搜尋標示；重新渲染（自動重新載入、改變顯示選項）後會重新套用，標示不會因此消失
-        private string[] _highlightTerms;
-        private bool _highlightMatchCase;
-        private int _highlightIndex;
-        private bool _highlightScrollPending;
         private int _renderVersion;
         private int _loadVersion;
 
@@ -237,11 +155,6 @@ namespace ClaudeCodeSessionViewer
 
         /// <summary>使用者把檔案拖放到內容區。</summary>
         public event EventHandler<string[]> FilesDropped;
-
-        /// <summary>搜尋標示的狀態改變（標示完成、跳轉或清除）。</summary>
-        public event EventHandler<HighlightState> HighlightChanged;
-
-        public bool HasHighlight => _highlightTerms != null;
 
         #region WebView2 初始化與事件
 
@@ -330,7 +243,6 @@ namespace ClaudeCodeSessionViewer
 
         private async void OnNavigationCompleted(object sender, CoreWebView2NavigationCompletedEventArgs e)
         {
-            _navigating = false;
             var script = _pendingRestoreScript;
             _pendingRestoreScript = null;
             if (script != null && e.IsSuccess && _webView.CoreWebView2 != null)
@@ -344,101 +256,6 @@ namespace ClaudeCodeSessionViewer
                     // 還原捲動位置失敗不影響內容顯示
                 }
             }
-
-            // 標示須在還原捲動位置之後；剛從搜尋結果開啟時捲到第一處，重新渲染時則保持原本的閱讀位置
-            if (_highlightTerms != null && e.IsSuccess) await ApplyHighlightAsync();
-        }
-
-        /// <summary>
-        /// 標示所有符合文字並捲到第一處。頁面仍在載入時先記下，載入完成後才執行，
-        /// 呼叫端不必在意分頁是剛開啟還是已經顯示中。
-        /// </summary>
-        public void RequestHighlight(IEnumerable<string> texts, bool matchCase)
-        {
-            var comparer = matchCase ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
-            var terms = (texts ?? Enumerable.Empty<string>())
-                .Select(NormalizeTerm)
-                .Where(t => t.Length > 0)
-                .Distinct(comparer)
-                .ToArray();
-            if (terms.Length == 0) return;
-
-            _highlightTerms = terms;
-            _highlightMatchCase = matchCase;
-            _highlightIndex = 0;
-            _highlightScrollPending = true;
-            if (!_navigating && _webView.CoreWebView2 != null)
-            {
-                var _ = ApplyHighlightAsync();
-            }
-        }
-
-        /// <summary>多行的符合文字取最長的一行：渲染後換行會變成不同元素，跨行文字無法在單一文字節點中找到。</summary>
-        private static string NormalizeTerm(string text)
-        {
-            var term = (text ?? string.Empty).Replace("\r", "").Split('\n')
-                .Select(l => l.Trim()).Where(l => l.Length > 0).OrderByDescending(l => l.Length).FirstOrDefault() ?? string.Empty;
-            return term.Length > 200 ? term.Substring(0, 200) : term;
-        }
-
-        private async Task ApplyHighlightAsync()
-        {
-            bool scroll = _highlightScrollPending;
-            _highlightScrollPending = false;
-            var call = string.Format("window.__ccsvHL.apply({0}, {1}, {2}, {3})",
-                Newtonsoft.Json.JsonConvert.SerializeObject(_highlightTerms),
-                _highlightMatchCase ? "true" : "false", _highlightIndex, scroll ? "true" : "false");
-            await RunHighlightScriptAsync(call);
-        }
-
-        /// <summary>跳到下一個（delta = 1）或上一個（delta = -1）符合處，到底後循環。</summary>
-        public Task MoveHighlightAsync(int delta)
-        {
-            if (_highlightTerms == null) return Task.CompletedTask;
-            return RunHighlightScriptAsync("window.__ccsvHL.move(" + delta + ")");
-        }
-
-        public async Task ClearHighlightAsync()
-        {
-            if (_highlightTerms == null) return;
-            _highlightTerms = null;
-            var core = _webView.CoreWebView2;
-            if (core != null)
-            {
-                try
-                {
-                    await core.ExecuteScriptAsync(HighlightLibrary + "window.__ccsvHL.clear();");
-                }
-                catch (Exception)
-                {
-                    // 清除失敗不影響內容顯示
-                }
-            }
-            HighlightChanged?.Invoke(this, new HighlightState { Cleared = true });
-        }
-
-        private async Task RunHighlightScriptAsync(string call)
-        {
-            var core = _webView.CoreWebView2;
-            if (core == null) return;
-
-            var state = new HighlightState { Index = -1 };
-            try
-            {
-                // 跳轉時保留頁面上既有的狀態，只有首次標示才需要重新定義
-                var prefix = call.StartsWith("window.__ccsvHL.apply", StringComparison.Ordinal)
-                    ? HighlightLibrary : "if (!window.__ccsvHL) { " + HighlightLibrary + " } ";
-                var json = await core.ExecuteScriptAsync(prefix + call);
-                var result = Newtonsoft.Json.Linq.JObject.Parse(json);
-                state.Index = (int)result["index"];
-                state.Total = (int)result["total"];
-            }
-            catch (Exception)
-            {
-                // 標示失敗不影響內容顯示，以「找不到」回報
-            }
-            if (state.Total > 0) _highlightIndex = state.Index;
-            HighlightChanged?.Invoke(this, state);
         }
 
         private void OnNewWindowRequested(object sender, CoreWebView2NewWindowRequestedEventArgs e)
@@ -452,11 +269,6 @@ namespace ClaudeCodeSessionViewer
             string message;
             try { message = e.TryGetWebMessageAsString(); }
             catch (ArgumentException) { return; }
-            if (message == "clear-highlight")
-            {
-                var _ = ClearHighlightAsync();
-                return;
-            }
             if (message != "files-dropped" || e.AdditionalObjects == null) return;
 
             var paths = e.AdditionalObjects.OfType<CoreWebView2File>()
@@ -492,8 +304,6 @@ namespace ClaudeCodeSessionViewer
         {
             ++_loadVersion; // 讓進行中的舊重新載入結果作廢
             IsLoading = false;
-            // 換成另一個檔案時，前一個檔案的搜尋標示不適用（重新載入同一檔案則保留，見 ReloadAsync）
-            _highlightTerms = null;
             Apply(loaded);
             return RenderAsync(options);
         }
@@ -624,7 +434,6 @@ namespace ClaudeCodeSessionViewer
             File.WriteAllText(Path.Combine(_renderFolder, fileName), html, new UTF8Encoding(false));
 
             _pendingRestoreScript = restoreScript;
-            _navigating = true;
             // 加上時間戳記避免快取，確保重新渲染後一定載入最新內容
             core.Navigate("https://" + VirtualHost + "/" + fileName + "?v=" + DateTime.Now.Ticks);
         }
