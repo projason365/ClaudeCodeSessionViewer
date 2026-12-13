@@ -41,6 +41,11 @@ namespace ClaudeCodeSessionViewer
         private int _openVersion;
         private bool _suppressTreeSelect;
         private SessionInfo _contextSession;
+        private SearchForm _searchForm;
+
+        // 清單目前是否為篩選結果，以及開始篩選前（一般清單）的展開狀態
+        private bool _treeFiltered;
+        private HashSet<string> _unfilteredExpanded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private SessionTabPage _contextTab;
 
         public MainForm() : this(null)
@@ -121,9 +126,18 @@ namespace ClaudeCodeSessionViewer
 
             txtFilter.TextChanged += (s, e) =>
             {
+                btnClearFilter.Visible = txtFilter.TextLength > 0;
                 filterTimer.Stop();
                 filterTimer.Start();
             };
+            btnClearFilter.Click += (s, e) => ClearFilter();
+            txtFilter.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode != Keys.Escape) return;
+                e.SuppressKeyPress = true; // 避免 TextBox 發出提示音
+                ClearFilter();
+            };
+            btnSearchContent.Click += (s, e) => ShowSearchDialog();
             filterTimer.Tick += (s, e) =>
             {
                 filterTimer.Stop();
@@ -150,7 +164,7 @@ namespace ClaudeCodeSessionViewer
 
             // 建構函式時尚未建立 handle、DPI 也還不確定，側欄寬度到這裡才依目前螢幕 DPI 套用
             ApplySidebarWidth();
-            SetCueBanner(txtFilter, "🔍 篩選 session…");
+            SetCueBanner(txtFilter, "🔍 篩選 session（空白分隔多個關鍵字）");
             if (_isElevated) Text = AppTitle + "（系統管理員）";
 
             _environment = CreateEnvironmentAsync();
@@ -238,6 +252,9 @@ namespace ClaudeCodeSessionViewer
                 case Keys.Control | Keys.S:
                     ExportMarkdown();
                     return true;
+                case Keys.Control | Keys.Shift | Keys.F:
+                    ShowSearchDialog();
+                    return true;
                 case Keys.Control | Keys.Oemcomma:
                     var settings = ShowSettingsDialogAsync();
                     return true;
@@ -304,7 +321,13 @@ namespace ClaudeCodeSessionViewer
             tab.ApplyTheme(_settings.Theme, _webBackground);
             tab.StateChanged += (s, e) =>
             {
+                SyncListTitle(((SessionTabPage)s).Conversation);
                 if (s == ActiveTab) UpdateActiveTabUi();
+            };
+            tab.HighlightCompleted += (s, found) =>
+            {
+                if (s == ActiveTab)
+                    SetStatus(found ? "已標示搜尋結果" : "頁面中找不到符合的文字（可能位於被截斷的長輸出，或被顯示選項隱藏）");
             };
             tab.FilesDropped += async (s, files) => await OpenFilesAsync(files);
             tabControl.TabPages.Add(tab);
@@ -422,16 +445,17 @@ namespace ClaudeCodeSessionViewer
                 await OpenFileAsync(path, true);
         }
 
-        private async Task OpenFileAsync(string path, bool newTab)
+        /// <returns>顯示該檔案的分頁；開啟失敗或已被較新的開啟動作取代時為 null。</returns>
+        private async Task<SessionTabPage> OpenFileAsync(string path, bool newTab)
         {
             try { path = Path.GetFullPath(path); }
-            catch (Exception) { return; }
+            catch (Exception) { return null; }
 
             var existing = FindTab(path);
             if (existing != null)
             {
                 tabControl.SelectedTab = existing;
-                return;
+                return existing;
             }
 
             int version = newTab ? _openVersion : ++_openVersion;
@@ -451,7 +475,7 @@ namespace ClaudeCodeSessionViewer
                     "「" + Path.GetFileName(path) + "」不是 Claude Code 的 session jsonl 檔案。\n\n"
                     + ex.Message + "\n\n" + path,
                     "無法開啟", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
+                return null;
             }
             catch (Exception ex)
             {
@@ -459,18 +483,18 @@ namespace ClaudeCodeSessionViewer
                 UpdateActiveTabUi();
                 MessageBox.Show(this, "無法開啟檔案：\n" + path + "\n\n" + ex.Message, "無法開啟",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return;
+                return null;
             }
 
             UseWaitCursor = false;
-            if (!newTab && version != _openVersion) return;
+            if (!newTab && version != _openVersion) return null;
 
             // 解析期間可能已從其他途徑開啟同一檔案
             existing = FindTab(path);
             if (existing != null)
             {
                 tabControl.SelectedTab = existing;
-                return;
+                return existing;
             }
 
             var target = ActiveTab;
@@ -478,6 +502,7 @@ namespace ClaudeCodeSessionViewer
                 target = CreateTab();
 
             await target.ShowAsync(loaded, _options);
+            return target;
         }
 
         private async Task ReloadActiveTabAsync()
@@ -684,18 +709,65 @@ namespace ClaudeCodeSessionViewer
             return sorted.ThenBy(name, comparer);
         }
 
+        /// <summary>篩選文字以空白拆成多個關鍵字（全形空白也算），全部符合才顯示。</summary>
+        private string[] GetFilterKeywords()
+        {
+            return txtFilter.Text.Split(new[] { ' ', '\t', '　' }, StringSplitOptions.RemoveEmptyEntries);
+        }
+
+        /// <summary>
+        /// 每個關鍵字都須出現在「專案路徑、專案資料夾名稱、session 標題、Session ID」其中之一。
+        /// 關鍵字可分散在不同欄位，例如「ClaudeCode 排序」可找出 ClaudeCode 專案中標題含「排序」的 session。
+        /// </summary>
+        private static bool MatchesFilter(ProjectInfo project, SessionInfo session, string[] keywords)
+        {
+            foreach (var k in keywords)
+            {
+                if (!Contains(project.DisplayName, k) && !Contains(project.DirectoryName, k)
+                    && !Contains(session.DisplayTitle, k) && !Contains(session.SessionId, k))
+                    return false;
+            }
+            return true;
+        }
+
+        /// <summary>依篩選與排序取得要顯示的專案與 session（清單與內容搜尋的「目前顯示範圍」共用）。</summary>
+        private IEnumerable<KeyValuePair<ProjectInfo, List<SessionInfo>>> GetVisibleItems()
+        {
+            var keywords = GetFilterKeywords();
+            foreach (var project in SortItems(_projects, p => p.DisplayName, p => p.LastWriteTime))
+            {
+                var matched = keywords.Length == 0 ? project.Sessions : project.Sessions.Where(s => MatchesFilter(project, s, keywords));
+                var sessions = SortItems(matched, s => s.DisplayTitle, s => s.LastWriteTime).ToList();
+                if (sessions.Count > 0) yield return new KeyValuePair<ProjectInfo, List<SessionInfo>>(project, sessions);
+            }
+        }
+
+        private static string SessionNodeText(SessionInfo s)
+        {
+            return string.Format("{0}  · {1:MM-dd HH:mm}", s.DisplayTitle, s.LastWriteTime);
+        }
+
+        private static string SessionNodeToolTip(SessionInfo s)
+        {
+            return string.Format("{0}\n{1}\n最後修改：{2:yyyy-MM-dd HH:mm:ss} · {3}",
+                s.DisplayTitle, s.SessionId, s.LastWriteTime, FormatSize(s.Length));
+        }
+
         /// <summary>
         /// 依篩選條件與排序設定重建清單，專案與其下的 session 採用相同排序規則。
-        /// 重建時保留使用者已展開的專案，避免重新整理或改變排序後清單全部收合。
+        /// 未篩選時保留使用者已展開的專案；開始篩選前先記下展開狀態，篩選期間自動展開全部結果，
+        /// 清除篩選後再還原，避免篩選造成的展開殘留在一般清單中。
         /// </summary>
         private void PopulateTree()
         {
-            var filter = txtFilter.Text.Trim();
-            bool filtering = filter.Length > 0;
+            bool filtering = GetFilterKeywords().Length > 0;
             var currentPath = ActiveTab?.FilePath;
-            var expanded = new HashSet<string>(
-                treeSessions.Nodes.Cast<TreeNode>().Where(n => n.IsExpanded).Select(n => ((ProjectInfo)n.Tag).DirectoryPath),
-                StringComparer.OrdinalIgnoreCase);
+            if (!_treeFiltered)
+            {
+                _unfilteredExpanded = new HashSet<string>(
+                    treeSessions.Nodes.Cast<TreeNode>().Where(n => n.IsExpanded).Select(n => ((ProjectInfo)n.Tag).DirectoryPath),
+                    StringComparer.OrdinalIgnoreCase);
+            }
             TreeNode selected = null;
 
             _suppressTreeSelect = true;
@@ -703,37 +775,27 @@ namespace ClaudeCodeSessionViewer
             try
             {
                 treeSessions.Nodes.Clear();
-                foreach (var project in SortItems(_projects, p => p.DisplayName, p => p.LastWriteTime))
+                foreach (var item in GetVisibleItems())
                 {
-                    bool projectMatch = !filtering || Contains(project.DisplayName, filter) || Contains(project.DirectoryName, filter);
-                    var matched = projectMatch
-                        ? project.Sessions
-                        : project.Sessions.Where(s => Contains(s.DisplayTitle, filter) || Contains(s.SessionId, filter));
-                    var sessions = SortItems(matched, s => s.DisplayTitle, s => s.LastWriteTime).ToList();
-                    if (sessions.Count == 0) continue;
-
-                    var projectNode = new TreeNode(string.Format("{0}  ({1})", project.DisplayName, sessions.Count))
+                    var project = item.Key;
+                    var projectNode = new TreeNode(string.Format("{0}  ({1})", project.DisplayName, item.Value.Count))
                     {
                         Tag = project,
                         ToolTipText = string.Format("{0}\n最後修改：{1:yyyy-MM-dd HH:mm:ss}", project.DirectoryPath, project.LastWriteTime)
                     };
 
-                    foreach (var s in sessions)
+                    foreach (var s in item.Value)
                     {
-                        var node = new TreeNode(string.Format("{0}  · {1:MM-dd HH:mm}", s.DisplayTitle, s.LastWriteTime))
-                        {
-                            Tag = s,
-                            ToolTipText = string.Format("{0}\n{1}\n最後修改：{2:yyyy-MM-dd HH:mm:ss} · {3}",
-                                s.DisplayTitle, s.SessionId, s.LastWriteTime, FormatSize(s.Length))
-                        };
+                        var node = new TreeNode(SessionNodeText(s)) { Tag = s, ToolTipText = SessionNodeToolTip(s) };
                         projectNode.Nodes.Add(node);
                         if (currentPath != null && string.Equals(s.FilePath, currentPath, StringComparison.OrdinalIgnoreCase))
                             selected = node;
                     }
 
                     treeSessions.Nodes.Add(projectNode);
-                    if (filtering || expanded.Contains(project.DirectoryPath)) projectNode.Expand();
+                    if (filtering || _unfilteredExpanded.Contains(project.DirectoryPath)) projectNode.Expand();
                 }
+                _treeFiltered = filtering;
 
                 if (selected != null)
                 {
@@ -806,6 +868,77 @@ namespace ClaudeCodeSessionViewer
         private static bool Contains(string text, string filter)
         {
             return text != null && text.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        /// <summary>立即清除篩選（不等待輸入延遲），並把焦點留在篩選框方便重新輸入。</summary>
+        private void ClearFilter()
+        {
+            if (txtFilter.TextLength == 0) return;
+            txtFilter.Clear();
+            filterTimer.Stop();
+            PopulateTree();
+            txtFilter.Focus();
+        }
+
+        /// <summary>
+        /// 分頁載入的標題與清單不同時（session 進行中 Claude Code 更新了標題）同步更新清單，
+        /// 讓清單、分頁與篩選使用同一個標題。
+        /// </summary>
+        private void SyncListTitle(Conversation conv)
+        {
+            if (conv == null || string.IsNullOrWhiteSpace(conv.Title)) return;
+            foreach (TreeNode projectNode in treeSessions.Nodes)
+            {
+                foreach (TreeNode node in projectNode.Nodes)
+                {
+                    var s = node.Tag as SessionInfo;
+                    if (s == null || !string.Equals(s.FilePath, conv.FilePath, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (s.AiTitle == conv.Title) return;
+                    s.AiTitle = conv.Title;
+                    node.Text = SessionNodeText(s);
+                    node.ToolTipText = SessionNodeToolTip(s);
+                    return;
+                }
+            }
+        }
+
+        #endregion
+
+        #region 內容搜尋
+
+        private void ShowSearchDialog()
+        {
+            if (_searchForm == null || _searchForm.IsDisposed)
+            {
+                _searchForm = new SearchForm(GetSearchTargets, OpenAndHighlightAsync);
+                // 以主視窗為擁有者：永遠在主視窗之上、隨主視窗最小化與關閉
+                _searchForm.Owner = this;
+                var b = Bounds;
+                _searchForm.Location = new Point(
+                    b.Left + Math.Max(0, (b.Width - _searchForm.Width) / 2),
+                    b.Top + Math.Max(0, (b.Height - _searchForm.Height) / 2));
+            }
+            _searchForm.Show();
+            _searchForm.Activate();
+            _searchForm.FocusQuery();
+        }
+
+        private List<SearchTarget> GetSearchTargets(bool visibleOnly)
+        {
+            var items = visibleOnly
+                ? GetVisibleItems()
+                : SortItems(_projects, p => p.DisplayName, p => p.LastWriteTime)
+                    .Select(p => new KeyValuePair<ProjectInfo, List<SessionInfo>>(p,
+                        SortItems(p.Sessions, s => s.DisplayTitle, s => s.LastWriteTime).ToList()));
+            return items.SelectMany(i => i.Value.Select(s => new SearchTarget { Project = i.Key, Session = s })).ToList();
+        }
+
+        /// <summary>在新分頁開啟（已開啟則切換過去）並標示符合的文字。</summary>
+        private async Task OpenAndHighlightAsync(string path, string matchedText)
+        {
+            var tab = await OpenFileAsync(path, true);
+            if (tab == null) return;
+            tab.RequestHighlight(matchedText);
         }
 
         #endregion

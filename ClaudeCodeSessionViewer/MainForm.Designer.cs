@@ -56,6 +56,9 @@ namespace ClaudeCodeSessionViewer
             this.splitContainer = new System.Windows.Forms.SplitContainer();
             this.treeSessions = new System.Windows.Forms.TreeView();
             this.txtFilter = new System.Windows.Forms.TextBox();
+            this.layoutFilter = new System.Windows.Forms.TableLayoutPanel();
+            this.btnClearFilter = new System.Windows.Forms.Button();
+            this.btnSearchContent = new System.Windows.Forms.ToolStripButton();
             this.tabControl = new System.Windows.Forms.TabControl();
             this.treeMenu = new System.Windows.Forms.ContextMenuStrip(this.components);
             this.miTreeOpen = new System.Windows.Forms.ToolStripMenuItem();
@@ -94,6 +97,7 @@ namespace ClaudeCodeSessionViewer
             this.btnToggleSidebar,
             this.btnRefreshList,
             this.ddSort,
+            this.btnSearchContent,
             this.sep1,
             this.btnReload,
             this.btnAutoReload,
@@ -147,6 +151,13 @@ namespace ClaudeCodeSessionViewer
             this.ddSort.Name = "ddSort";
             this.ddSort.Text = "⇅ 排序";
             this.ddSort.ToolTipText = "session 清單排序；再次點選目前的排序依據可切換遞增 / 遞減";
+            //
+            // btnSearchContent
+            //
+            this.btnSearchContent.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Text;
+            this.btnSearchContent.Name = "btnSearchContent";
+            this.btnSearchContent.Text = "🔎 內容搜尋";
+            this.btnSearchContent.ToolTipText = "在所有 session 的對話內容中搜尋，可使用萬用字元或正規表示式 (Ctrl+Shift+F)";
             //
             // miSortName
             //
@@ -352,7 +363,7 @@ namespace ClaudeCodeSessionViewer
             // splitContainer.Panel1
             //
             this.splitContainer.Panel1.Controls.Add(this.treeSessions);
-            this.splitContainer.Panel1.Controls.Add(this.txtFilter);
+            this.splitContainer.Panel1.Controls.Add(this.layoutFilter);
             this.splitContainer.Panel1MinSize = 150;
             //
             // splitContainer.Panel2
@@ -380,12 +391,45 @@ namespace ClaudeCodeSessionViewer
             // txtFilter
             //
             this.txtFilter.AllowDrop = true;
-            this.txtFilter.Dock = System.Windows.Forms.DockStyle.Top;
-            this.txtFilter.Location = new System.Drawing.Point(0, 0);
+            this.txtFilter.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.txtFilter.Margin = new System.Windows.Forms.Padding(0);
             this.txtFilter.Name = "txtFilter";
-            this.txtFilter.Size = new System.Drawing.Size(340, 23);
+            this.txtFilter.Size = new System.Drawing.Size(314, 23);
             this.txtFilter.TabIndex = 0;
-            this.toolTip.SetToolTip(this.txtFilter, "依標題、Session ID 或專案路徑篩選");
+            this.toolTip.SetToolTip(this.txtFilter, "依專案路徑、標題或 Session ID 篩選；以空白分隔多個關鍵字時須全部符合。Esc 清除");
+            //
+            // layoutFilter
+            //
+            this.layoutFilter.AutoSize = true;
+            this.layoutFilter.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+            this.layoutFilter.ColumnCount = 2;
+            this.layoutFilter.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            this.layoutFilter.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            this.layoutFilter.Controls.Add(this.txtFilter, 0, 0);
+            this.layoutFilter.Controls.Add(this.btnClearFilter, 1, 0);
+            this.layoutFilter.Dock = System.Windows.Forms.DockStyle.Top;
+            this.layoutFilter.Location = new System.Drawing.Point(0, 0);
+            this.layoutFilter.Margin = new System.Windows.Forms.Padding(0);
+            this.layoutFilter.Name = "layoutFilter";
+            this.layoutFilter.RowCount = 1;
+            this.layoutFilter.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            this.layoutFilter.Size = new System.Drawing.Size(340, 23);
+            this.layoutFilter.TabIndex = 0;
+            //
+            // btnClearFilter
+            //
+            this.btnClearFilter.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.btnClearFilter.FlatAppearance.BorderSize = 0;
+            this.btnClearFilter.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
+            this.btnClearFilter.Margin = new System.Windows.Forms.Padding(0);
+            this.btnClearFilter.Name = "btnClearFilter";
+            this.btnClearFilter.Size = new System.Drawing.Size(26, 23);
+            this.btnClearFilter.TabIndex = 1;
+            this.btnClearFilter.TabStop = false;
+            this.btnClearFilter.Text = "✕";
+            this.toolTip.SetToolTip(this.btnClearFilter, "清除篩選 (Esc)");
+            this.btnClearFilter.UseVisualStyleBackColor = true;
+            this.btnClearFilter.Visible = false;
             //
             // tabControl
             //
@@ -563,6 +607,9 @@ namespace ClaudeCodeSessionViewer
         private System.Windows.Forms.SplitContainer splitContainer;
         private System.Windows.Forms.TreeView treeSessions;
         private System.Windows.Forms.TextBox txtFilter;
+        private System.Windows.Forms.TableLayoutPanel layoutFilter;
+        private System.Windows.Forms.Button btnClearFilter;
+        private System.Windows.Forms.ToolStripButton btnSearchContent;
         private System.Windows.Forms.TabControl tabControl;
         private System.Windows.Forms.ContextMenuStrip treeMenu;
         private System.Windows.Forms.ToolStripMenuItem miTreeOpen;

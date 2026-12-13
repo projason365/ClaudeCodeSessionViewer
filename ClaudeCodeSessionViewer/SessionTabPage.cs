@@ -99,6 +99,29 @@ namespace ClaudeCodeSessionViewer
   apply(); setTimeout(apply, 150); setTimeout(apply, 600);
 }";
 
+        // 在頁面中找出搜尋文字：展開所在的摺疊區塊、以 <mark> 標示並捲到畫面中央。
+        // 搜尋對象是原始對話文字，渲染後 Markdown 語法會消失、過長輸出會被截斷，因此只比對單一文字節點，找不到時回報 false。
+        private const string HighlightFunction = @"function (term) {
+  document.querySelectorAll('mark.search-hit').forEach(function (m) {
+    var p = m.parentNode; p.replaceChild(document.createTextNode(m.textContent), m); p.normalize();
+  });
+  var lower = term.toLowerCase();
+  var w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  var n;
+  while ((n = w.nextNode())) {
+    var i = n.nodeValue.toLowerCase().indexOf(lower);
+    if (i < 0) continue;
+    for (var p = n.parentNode; p; p = p.parentNode) if (p.tagName === 'DETAILS') p.open = true;
+    var r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + term.length);
+    var mark = document.createElement('mark'); mark.className = 'search-hit';
+    r.surroundContents(mark);
+    function go() { mark.scrollIntoView({ block: 'center' }); }
+    go(); setTimeout(go, 300); setTimeout(go, 900);
+    return true;
+  }
+  return false;
+}";
+
         private static int _nextId;
 
         private readonly int _id = Interlocked.Increment(ref _nextId);
@@ -112,6 +135,8 @@ namespace ClaudeCodeSessionViewer
         private string _shownFilePath;
         private string _shownOptionsKey;
         private string _pendingRestoreScript;
+        private string _pendingHighlight;
+        private bool _navigating;
         private int _renderVersion;
         private int _loadVersion;
 
@@ -155,6 +180,9 @@ namespace ClaudeCodeSessionViewer
 
         /// <summary>使用者把檔案拖放到內容區。</summary>
         public event EventHandler<string[]> FilesDropped;
+
+        /// <summary>搜尋文字標示完成；參數為是否在頁面中找到。</summary>
+        public event EventHandler<bool> HighlightCompleted;
 
         #region WebView2 初始化與事件
 
@@ -243,17 +271,60 @@ namespace ClaudeCodeSessionViewer
 
         private async void OnNavigationCompleted(object sender, CoreWebView2NavigationCompletedEventArgs e)
         {
+            _navigating = false;
             var script = _pendingRestoreScript;
             _pendingRestoreScript = null;
-            if (script == null || !e.IsSuccess || _webView.CoreWebView2 == null) return;
+            if (script != null && e.IsSuccess && _webView.CoreWebView2 != null)
+            {
+                try
+                {
+                    await _webView.CoreWebView2.ExecuteScriptAsync(script);
+                }
+                catch (Exception)
+                {
+                    // 還原捲動位置失敗不影響內容顯示
+                }
+            }
+
+            // 標示搜尋文字須在還原捲動位置之後，否則會被捲回原位置
+            if (_pendingHighlight != null) await RunHighlightAsync();
+        }
+
+        /// <summary>
+        /// 在頁面中標示文字。頁面仍在載入時先記下，載入完成後才執行，
+        /// 呼叫端不必在意分頁是剛開啟還是已經顯示中。
+        /// </summary>
+        public void RequestHighlight(string text)
+        {
+            var term = (text ?? string.Empty).Replace("\r", "").Split('\n')
+                .Select(l => l.Trim()).Where(l => l.Length > 0).OrderByDescending(l => l.Length).FirstOrDefault();
+            if (string.IsNullOrEmpty(term)) return;
+            // 多行符合時取最長的一行：渲染後換行會變成不同元素，跨行的文字無法在單一文字節點中找到
+            _pendingHighlight = term.Length > 200 ? term.Substring(0, 200) : term;
+            if (!_navigating && _webView.CoreWebView2 != null)
+            {
+                var _ = RunHighlightAsync();
+            }
+        }
+
+        private async Task RunHighlightAsync()
+        {
+            var term = _pendingHighlight;
+            _pendingHighlight = null;
+            var core = _webView.CoreWebView2;
+            if (term == null || core == null) return;
+
+            bool found = false;
             try
             {
-                await _webView.CoreWebView2.ExecuteScriptAsync(script);
+                var script = "(" + HighlightFunction + ")(" + Newtonsoft.Json.JsonConvert.SerializeObject(term) + ")";
+                found = await core.ExecuteScriptAsync(script) == "true";
             }
             catch (Exception)
             {
-                // 還原捲動位置失敗不影響內容顯示
+                // 標示失敗不影響內容顯示
             }
+            HighlightCompleted?.Invoke(this, found);
         }
 
         private void OnNewWindowRequested(object sender, CoreWebView2NewWindowRequestedEventArgs e)
@@ -432,6 +503,7 @@ namespace ClaudeCodeSessionViewer
             File.WriteAllText(Path.Combine(_renderFolder, fileName), html, new UTF8Encoding(false));
 
             _pendingRestoreScript = restoreScript;
+            _navigating = true;
             // 加上時間戳記避免快取，確保重新渲染後一定載入最新內容
             core.Navigate("https://" + VirtualHost + "/" + fileName + "?v=" + DateTime.Now.Ticks);
         }
