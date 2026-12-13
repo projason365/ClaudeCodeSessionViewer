@@ -31,6 +31,9 @@ namespace ClaudeCodeSessionViewer.Services
         /// <summary>磁碟上的 jsonl 變更時是否自動重新載入。</summary>
         public bool AutoReload { get; set; }
 
+        /// <summary>是否顯示左側 session 清單。</summary>
+        public bool SidebarVisible { get; set; } = true;
+
         /// <summary>讀取設定；檔案不存在或內容損毀時回傳預設值，不讓設定問題阻擋程式啟動。</summary>
         public static AppSettings Load()
         {

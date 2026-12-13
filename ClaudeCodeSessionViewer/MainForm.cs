@@ -61,6 +61,8 @@ namespace ClaudeCodeSessionViewer
             // 事件接好後再還原，讓按鈕文字與輪詢計時器經由同一路徑同步更新
             btnAutoReload.Checked = _settings.AutoReload;
             OnAutoReloadChanged();
+            btnToggleSidebar.Checked = _settings.SidebarVisible;
+            OnSidebarToggled();
         }
 
         // TabControl 在建立 handle 前且沒有分頁時，存取 SelectedTab 會在內部丟出 NullReferenceException
@@ -79,7 +81,7 @@ namespace ClaudeCodeSessionViewer
             btnCopy.Click += (s, e) => CopyMarkdown();
             btnOpenFolder.Click += (s, e) => OpenContainingFolder(ActiveTab?.FilePath);
 
-            btnToggleSidebar.CheckedChanged += (s, e) => splitContainer.Panel1Collapsed = !btnToggleSidebar.Checked;
+            btnToggleSidebar.CheckedChanged += (s, e) => OnSidebarToggled();
             btnAutoReload.CheckedChanged += (s, e) => OnAutoReloadChanged();
             pollTimer.Tick += (s, e) => PollFileChanges();
 
@@ -473,6 +475,18 @@ namespace ClaudeCodeSessionViewer
             if (tab == null || tab.IsEmpty) return;
             if (await tab.ReloadAsync(_options))
                 SetStatus("已重新載入：" + tab.FilePath);
+        }
+
+        private void OnSidebarToggled()
+        {
+            bool visible = btnToggleSidebar.Checked;
+            splitContainer.Panel1Collapsed = !visible;
+            // 啟動時還原設定也會走到這裡，值相同就不重寫設定檔
+            if (_settings.SidebarVisible != visible)
+            {
+                _settings.SidebarVisible = visible;
+                _settings.Save();
+            }
         }
 
         private void OnAutoReloadChanged()
