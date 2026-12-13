@@ -108,6 +108,7 @@ namespace ClaudeCodeSessionViewer
                 if (session != null) await OpenFileAsync(session.FilePath, false);
             };
             treeSessions.NodeMouseClick += OnTreeNodeMouseClick;
+            treeSessions.MouseUp += OnTreeMouseUp;
             miTreeOpen.Click += async (s, e) => { if (_contextSession != null) await OpenFileAsync(_contextSession.FilePath, false); };
             miTreeOpenNewTab.Click += async (s, e) => { if (_contextSession != null) await OpenFileAsync(_contextSession.FilePath, true); };
             miTreeOpenFolder.Click += (s, e) => OpenContainingFolder(_contextSession?.FilePath);
@@ -696,7 +697,7 @@ namespace ClaudeCodeSessionViewer
             var session = e.Node.Tag as SessionInfo;
             if (session == null) return;
 
-            if (e.Button == MouseButtons.Middle || (e.Button == MouseButtons.Left && (ModifierKeys & Keys.Control) != 0))
+            if (e.Button == MouseButtons.Left && (ModifierKeys & Keys.Control) != 0)
             {
                 var _ = OpenFileAsync(session.FilePath, true);
             }
@@ -705,6 +706,20 @@ namespace ClaudeCodeSessionViewer
                 // 右鍵不改變選取，否則會觸發在目前分頁開啟
                 _contextSession = session;
                 treeMenu.Show(treeSessions, e.Location);
+            }
+        }
+
+        /// <summary>
+        /// 中鍵在新分頁開啟。TreeView 的 NodeMouseClick 只對應原生的左鍵 / 右鍵點擊通知，
+        /// 中鍵不會觸發，因此改在 MouseUp 自行判斷點到的節點。
+        /// </summary>
+        private void OnTreeMouseUp(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Middle) return;
+            var session = treeSessions.GetNodeAt(e.Location)?.Tag as SessionInfo;
+            if (session != null)
+            {
+                var _ = OpenFileAsync(session.FilePath, true);
             }
         }
 
