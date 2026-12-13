@@ -242,7 +242,7 @@ namespace ClaudeCodeSessionViewer
             //
             // colSnippet
             //
-            this.colSnippet.Text = "內容片段（雙擊或 Enter 開啟並標示；點欄位標題排序）";
+            this.colSnippet.Text = "內容片段";
             //
             // lblStatus
             //
@@ -250,7 +250,6 @@ namespace ClaudeCodeSessionViewer
             this.lblStatus.Margin = new System.Windows.Forms.Padding(3, 6, 3, 0);
             this.lblStatus.Name = "lblStatus";
             this.lblStatus.TabIndex = 4;
-            this.lblStatus.Text = "輸入文字後按 Enter 搜尋";
             //
             // SearchForm
             //

@@ -327,7 +327,7 @@ namespace ClaudeCodeSessionViewer
             tab.HighlightCompleted += (s, found) =>
             {
                 if (s == ActiveTab)
-                    SetStatus(found ? "已標示搜尋結果" : "頁面中找不到符合的文字（可能位於被截斷的長輸出，或被顯示選項隱藏）");
+                    SetStatus(found ? "已標示搜尋結果" : "無法在頁面中標示符合的文字（符合處跨越格式或段落，可改用 Ctrl+F 尋找）");
             };
             tab.FilesDropped += async (s, files) => await OpenFilesAsync(files);
             tabControl.TabPages.Add(tab);
@@ -910,7 +910,7 @@ namespace ClaudeCodeSessionViewer
         {
             if (_searchForm == null || _searchForm.IsDisposed)
             {
-                _searchForm = new SearchForm(GetSearchTargets, OpenAndHighlightAsync);
+                _searchForm = new SearchForm(GetSearchTargets, OpenAndHighlightAsync, () => _options);
                 // 以主視窗為擁有者：永遠在主視窗之上、隨主視窗最小化與關閉
                 _searchForm.Owner = this;
                 var b = Bounds;

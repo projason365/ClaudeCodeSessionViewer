@@ -17,6 +17,7 @@ namespace ClaudeCodeSessionViewer
     {
         private readonly Func<bool, List<SearchTarget>> _getTargets;
         private readonly Func<string, string, Task> _openHit;
+        private readonly Func<DisplayOptions> _getDisplayOptions;
         private readonly SearchResultSorter _sorter = new SearchResultSorter();
         private CancellationTokenSource _cts;
         private bool _columnsSized;
@@ -24,11 +25,14 @@ namespace ClaudeCodeSessionViewer
 
         /// <param name="getTargets">取得搜尋範圍；參數為 true 時只取左側清單目前顯示的 session。</param>
         /// <param name="openHit">開啟 session 並標示符合文字（檔案路徑、要標示的文字）。</param>
-        public SearchForm(Func<bool, List<SearchTarget>> getTargets, Func<string, string, Task> openHit)
+        /// <param name="getDisplayOptions">目前的顯示選項；搜尋畫面上實際呈現的內容，符合數才會與頁面一致。</param>
+        public SearchForm(Func<bool, List<SearchTarget>> getTargets, Func<string, string, Task> openHit,
+            Func<DisplayOptions> getDisplayOptions)
         {
             InitializeComponent();
             _getTargets = getTargets;
             _openHit = openHit;
+            _getDisplayOptions = getDisplayOptions;
 
             cboScope.Items.AddRange(new object[] { "所有 session", "左側清單目前顯示的 session" });
             cboScope.SelectedIndex = 0;
@@ -46,6 +50,7 @@ namespace ClaudeCodeSessionViewer
             rdoRegex.CheckedChanged += (s, e) => UpdateHint();
             rdoWildcard.CheckedChanged += (s, e) => UpdateHint();
             UpdateHint();
+            lblStatus.Text = IdleStatus;
         }
 
         /// <summary>從主視窗再次開啟時，選取搜尋文字方便直接輸入新的條件。</summary>
@@ -109,7 +114,8 @@ namespace ClaudeCodeSessionViewer
             base.OnFormClosing(e);
         }
 
-        private const string IdleStatus = "輸入文字後按 Enter 搜尋";
+        // 操作說明放在狀態列而非欄位標題：標題過長會擠壓內容，也會與排序箭頭重疊
+        private const string IdleStatus = "輸入文字後按 Enter 搜尋；雙擊結果開啟並標示，點欄位標題可排序";
 
         /// <summary>
         /// 清除搜尋文字與結果，搜尋模式等選項保留（通常會沿用同樣的條件再搜一次）。
@@ -126,9 +132,11 @@ namespace ClaudeCodeSessionViewer
 
         private void UpdateHint()
         {
-            lblHint.Text = rdoRegex.Checked ? "使用 .NET 正規表示式語法，例如 git\\s+(commit|push)"
-                         : rdoWildcard.Checked ? "* 代表任意多個字元，? 代表單一字元，例如 commit*push"
-                         : "搜尋完整的文字片段（含空白）";
+            var mode = rdoRegex.Checked ? "使用 .NET 正規表示式語法，例如 git\\s+(commit|push)"
+                     : rdoWildcard.Checked ? "* 代表任意多個字元，? 代表單一字元，例如 commit*push"
+                     : "搜尋完整的文字片段（含空白）";
+            // 說明搜尋範圍，避免使用者以為隱藏的內容（例如系統訊息）也會被搜尋
+            lblHint.Text = mode + "。依目前的顯示選項搜尋畫面上呈現的內容，被隱藏或截斷的部分不列入";
         }
 
         private SearchQuery ReadQuery()
@@ -167,6 +175,9 @@ namespace ClaudeCodeSessionViewer
             }
 
             var targets = _getTargets(cboScope.SelectedIndex == 1);
+            // 搜尋開始時取一份快照，搜尋途中變更顯示選項不影響這次的結果
+            var display = _getDisplayOptions().Clone();
+            if (!query.IncludeTools) display.ShowToolCalls = false;
             lvResults.Items.Clear();
             _hitOrder = 0;
             SetRunning(true);
@@ -187,10 +198,11 @@ namespace ClaudeCodeSessionViewer
 
             try
             {
-                failed = await Task.Run(() => RunSearch(targets, regex, query.IncludeTools, progress, token));
-                lblStatus.Text = string.Format("{0}：已搜尋 {1} / {2} 個 session，找到 {3} 個{4}",
+                failed = await Task.Run(() => RunSearch(targets, regex, display, progress, token));
+                lblStatus.Text = string.Format("{0}：已搜尋 {1} / {2} 個 session，找到 {3} 個{4}{5}",
                     token.IsCancellationRequested ? "已停止" : "完成", done, targets.Count, found,
-                    failed > 0 ? "（" + failed + " 個無法讀取或比對逾時）" : "");
+                    failed > 0 ? "（" + failed + " 個無法讀取或比對逾時）" : "",
+                    found > 0 ? "；雙擊結果開啟並標示，點欄位標題可排序" : "");
             }
             finally
             {
@@ -201,7 +213,7 @@ namespace ClaudeCodeSessionViewer
         }
 
         /// <summary>逐一搜尋並透過 progress 回報（自動切回 UI 執行緒）；回傳失敗的 session 數。</summary>
-        private static int RunSearch(List<SearchTarget> targets, Regex regex, bool includeTools,
+        private static int RunSearch(List<SearchTarget> targets, Regex regex, DisplayOptions display,
             IProgress<SearchHit> progress, CancellationToken token)
         {
             int failed = 0;
@@ -211,7 +223,7 @@ namespace ClaudeCodeSessionViewer
                 SearchHit hit = null;
                 try
                 {
-                    hit = ContentSearch.SearchSession(target, regex, includeTools);
+                    hit = ContentSearch.SearchSession(target, regex, display);
                 }
                 catch (RegexMatchTimeoutException)
                 {

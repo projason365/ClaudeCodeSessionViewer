@@ -1,9 +1,8 @@
 using System;
-using System.Collections.Generic;
+using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using ClaudeCodeSessionViewer.Models;
-using Newtonsoft.Json.Linq;
 
 namespace ClaudeCodeSessionViewer.Services
 {
@@ -44,8 +43,9 @@ namespace ClaudeCodeSessionViewer.Services
     }
 
     /// <summary>
-    /// 在 session 對話內容中搜尋。以解析後的對話模型為對象，而非原始 jsonl 行：
-    /// jsonl 內的 api-request 等內部記錄會重複包含同樣的對話內容，直接搜尋原始行會產生大量重複且無法對應畫面的結果。
+    /// 在 session 內容中搜尋。搜尋對象是「依目前顯示選項渲染出的頁面文字」，與開啟後畫面上看到的完全相同：
+    /// 被顯示選項隱藏的區塊、被截斷的長輸出不會被算到，頁面上的標題、工具摘要等則會被算到，
+    /// 因此符合數與頁面中尋找 (Ctrl+F) 的結果一致，開啟後也一定能在頁面中找到。
     /// </summary>
     public static class ContentSearch
     {
@@ -54,6 +54,13 @@ namespace ClaudeCodeSessionViewer.Services
 
         // 防止使用者輸入的正規表示式發生災難性回溯而卡住搜尋
         private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(2);
+
+        private static readonly Regex TagRegex = new Regex(@"<(/?)([a-zA-Z][a-zA-Z0-9]*)[^>]*>", RegexOptions.Compiled);
+
+        // 區塊元素在畫面上會換行；轉成換行讓比對不會跨越不相鄰的段落，與瀏覽器的頁面尋找行為接近
+        private static readonly Regex BlockTagRegex = new Regex(
+            "^(p|div|li|ul|ol|tr|td|th|table|thead|tbody|h[1-6]|pre|details|summary|br|hr|blockquote)$",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         /// <summary>依搜尋模式建立 Regex；正規表示式語法錯誤時丟出 ArgumentException。</summary>
         public static Regex BuildRegex(SearchQuery query)
@@ -82,79 +89,36 @@ namespace ClaudeCodeSessionViewer.Services
         }
 
         /// <summary>搜尋單一 session；沒有符合時回傳 null。</summary>
-        public static SearchHit SearchSession(SearchTarget target, Regex regex, bool includeTools)
+        /// <param name="options">目前的顯示選項，決定哪些內容出現在頁面上而列入搜尋。</param>
+        public static SearchHit SearchSession(SearchTarget target, Regex regex, DisplayOptions options)
         {
             var conv = JsonlSessionParser.Parse(target.Session.FilePath);
-            SearchHit hit = null;
+            var text = ToVisibleText(HtmlRenderer.RenderBody(MarkdownBuilder.Build(conv, options)));
 
-            foreach (var text in EnumerateTexts(conv, includeTools))
+            var m = regex.Match(text);
+            // 空字串符合（例如 .* 或 a*）沒有意義，略過
+            while (m.Success && m.Length == 0) m = m.NextMatch();
+            if (!m.Success) return null;
+
+            var hit = new SearchHit
             {
-                if (string.IsNullOrEmpty(text)) continue;
-                var m = regex.Match(text);
-                // 空字串符合（例如 .* 或 a*）沒有意義，略過以免每段文字都算符合
-                while (m.Success && m.Length == 0) m = m.NextMatch();
-                if (!m.Success) continue;
-
-                if (hit == null)
-                {
-                    hit = new SearchHit
-                    {
-                        Target = target,
-                        Snippet = MakeSnippet(text, m.Index, m.Length),
-                        MatchedText = m.Value
-                    };
-                }
-
-                for (; m.Success && hit.Count < MaxCountPerSession; m = m.NextMatch())
-                    if (m.Length > 0) hit.Count++;
-                if (hit.Count >= MaxCountPerSession) break;
-            }
-
+                Target = target,
+                Snippet = MakeSnippet(text, m.Index, m.Length),
+                MatchedText = m.Value
+            };
+            for (; m.Success && hit.Count < MaxCountPerSession; m = m.NextMatch())
+                if (m.Length > 0) hit.Count++;
             return hit;
         }
 
-        /// <summary>依畫面呈現的順序列出可搜尋的文字。</summary>
-        private static IEnumerable<string> EnumerateTexts(Conversation conv, bool includeTools)
-        {
-            foreach (var msg in conv.Messages)
-            {
-                foreach (var block in msg.Blocks)
-                {
-                    switch (block.Kind)
-                    {
-                        case BlockKind.Text:
-                        case BlockKind.Thinking:
-                            yield return block.Text;
-                            break;
-                        case BlockKind.ToolUse:
-                            if (!includeTools) break;
-                            yield return block.ToolName;
-                            foreach (var value in StringValues(block.Input)) yield return value;
-                            if (block.Result != null) yield return block.Result.Text;
-                            break;
-                        case BlockKind.ToolResult:
-                            if (includeTools) yield return block.Text;
-                            break;
-                    }
-                }
-            }
-        }
-
         /// <summary>
-        /// 逐一取出工具輸入中的字串值。不搜尋序列化後的 JSON：其中的換行與引號會變成 \n、\" 等跳脫字元，
-        /// 使萬用字元跨越整段多行指令，比對到的文字也與畫面上顯示的不同，開啟後無法定位。
+        /// 由 HTML 取出畫面上可見的文字：移除標籤（圖片的 data URI 在屬性中，一併移除）、
+        /// 區塊元素換行、行內元素直接相連（例如 **加**選 在畫面上就是「加選」），最後解碼 HTML 實體。
         /// </summary>
-        private static IEnumerable<string> StringValues(JToken token)
+        private static string ToVisibleText(string html)
         {
-            if (token == null) yield break;
-            if (token.Type == JTokenType.String)
-            {
-                yield return (string)token;
-                yield break;
-            }
-            foreach (var child in token.Children())
-                foreach (var value in StringValues(child))
-                    yield return value;
+            var stripped = TagRegex.Replace(html, m => BlockTagRegex.IsMatch(m.Groups[2].Value) ? "\n" : string.Empty);
+            return WebUtility.HtmlDecode(stripped);
         }
 
         private static string MakeSnippet(string text, int index, int length)

@@ -20,9 +20,15 @@ namespace ClaudeCodeSessionViewer.Services
 
         private static string _css;
 
+        /// <summary>只轉出 body 內容；內容搜尋用它取得與畫面相同的文字。</summary>
+        public static string RenderBody(string markdown)
+        {
+            return Markdown.ToHtml(markdown ?? string.Empty, Pipeline);
+        }
+
         public static string Render(string markdown, string title)
         {
-            var body = Markdown.ToHtml(markdown ?? string.Empty, Pipeline);
+            var body = RenderBody(markdown);
 
             // CSP 禁止所有腳本與外部資源：對話內容可能含任意 HTML，即使跳脫有漏網之魚也無法執行或對外連線
             return "<!DOCTYPE html>\n<html lang=\"zh-Hant-TW\">\n<head>\n<meta charset=\"utf-8\">\n"
