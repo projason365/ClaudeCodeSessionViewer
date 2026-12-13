@@ -18,15 +18,20 @@ namespace ClaudeCodeSessionViewer
 {
     public partial class MainForm : Form
     {
-        private const int DefaultSidebarWidth = 340;
         private const string AppTitle = "Claude Code Session Viewer";
 
         private readonly string[] _startupFiles;
         private readonly string _renderFolder;
         private readonly DisplayOptions _options = new DisplayOptions();
-        private readonly AppSettings _settings = AppSettings.Load();
         private readonly bool _isElevated;
+        private AppSettings _settings = AppSettings.Load();
         private Color _webBackground;
+
+        // 由程式同步控制項狀態時（還原設定、套用設定對話框）為 true，
+        // 讓各控制項的變更事件不重複存檔或重繪，改由 ApplySettingsToUi 統一處理一次
+        private bool _syncingUi;
+        // 跨 DPI 螢幕移動期間分隔線位置會被暫時縮放，不可當成使用者調整的寬度存檔
+        private bool _dpiChanging;
 
         private Task<CoreWebView2Environment> _environment;
         private List<ProjectInfo> _projects = new List<ProjectInfo>();
@@ -53,16 +58,10 @@ namespace ClaudeCodeSessionViewer
 
             _webBackground = ResolveBackground(_settings.Theme);
             _isElevated = IsProcessElevated();
-            UpdateThemeMenu();
 
             SetupDragDrop();
             WireEvents();
-
-            // 事件接好後再還原，讓按鈕文字與輪詢計時器經由同一路徑同步更新
-            btnAutoReload.Checked = _settings.AutoReload;
-            OnAutoReloadChanged();
-            btnToggleSidebar.Checked = _settings.SidebarVisible;
-            OnSidebarToggled();
+            ApplySettingsToUi();
         }
 
         // TabControl 在建立 handle 前且沒有分頁時，存取 SelectedTab 會在內部丟出 NullReferenceException
@@ -81,7 +80,9 @@ namespace ClaudeCodeSessionViewer
             btnCopy.Click += (s, e) => CopyMarkdown();
             btnOpenFolder.Click += (s, e) => OpenContainingFolder(ActiveTab?.FilePath);
 
+            btnSettings.Click += async (s, e) => await ShowSettingsDialogAsync();
             btnToggleSidebar.CheckedChanged += (s, e) => OnSidebarToggled();
+            splitContainer.SplitterMoved += (s, e) => OnSplitterMoved();
             btnAutoReload.CheckedChanged += (s, e) => OnAutoReloadChanged();
             pollTimer.Tick += (s, e) => PollFileChanges();
 
@@ -141,8 +142,8 @@ namespace ClaudeCodeSessionViewer
 
             FitToWorkingArea(true);
 
-            // 設計時尺寸以 96 DPI 為基準，執行時換算成目前螢幕 DPI 的實際像素
-            splitContainer.SplitterDistance = LogicalToDeviceUnits(DefaultSidebarWidth);
+            // 建構函式時尚未建立 handle、DPI 也還不確定，側欄寬度到這裡才依目前螢幕 DPI 套用
+            ApplySidebarWidth();
             SetCueBanner(txtFilter, "🔍 篩選 session…");
             if (_isElevated) Text = AppTitle + "（系統管理員）";
 
@@ -231,6 +232,9 @@ namespace ClaudeCodeSessionViewer
                 case Keys.Control | Keys.S:
                     ExportMarkdown();
                     return true;
+                case Keys.Control | Keys.Oemcomma:
+                    var settings = ShowSettingsDialogAsync();
+                    return true;
             }
             return base.ProcessCmdKey(ref msg, keyData);
         }
@@ -242,11 +246,12 @@ namespace ClaudeCodeSessionViewer
         private void OnFormDpiChanged(object sender, DpiChangedEventArgs e)
         {
             if (e.DeviceDpiOld <= 0) return;
-            var distance = (int)Math.Round(splitContainer.SplitterDistance * (double)e.DeviceDpiNew / e.DeviceDpiOld);
+            _dpiChanging = true;
             BeginInvoke((Action)(() =>
             {
-                try { splitContainer.SplitterDistance = distance; }
-                catch (InvalidOperationException) { }
+                // 依儲存的邏輯寬度重新換算，而非按比例縮放目前像素值，避免多次跨螢幕後累積捨入誤差
+                ApplySidebarWidth();
+                _dpiChanging = false;
                 // 移到 DPI 較高的螢幕時視窗會依比例放大，可能超出該螢幕的工作區
                 FitToWorkingArea(false);
             }));
@@ -479,27 +484,58 @@ namespace ClaudeCodeSessionViewer
 
         private void OnSidebarToggled()
         {
-            bool visible = btnToggleSidebar.Checked;
-            splitContainer.Panel1Collapsed = !visible;
-            // 啟動時還原設定也會走到這裡，值相同就不重寫設定檔
-            if (_settings.SidebarVisible != visible)
+            if (_syncingUi) return;
+            _settings.SidebarVisible = btnToggleSidebar.Checked;
+            _settings.Save();
+            splitContainer.Panel1Collapsed = !_settings.SidebarVisible;
+        }
+
+        /// <summary>使用者拖曳分隔線後記住寬度（換算回 100% 縮放的邏輯像素）。</summary>
+        private void OnSplitterMoved()
+        {
+            if (_syncingUi || _dpiChanging || !IsHandleCreated || splitContainer.Panel1Collapsed) return;
+            int width = (int)Math.Round(splitContainer.SplitterDistance * 96.0 / DeviceDpi);
+            width = Math.Max(AppSettings.MinSidebarWidth, Math.Min(AppSettings.MaxSidebarWidth, width));
+            if (width == _settings.SidebarWidth) return;
+            _settings.SidebarWidth = width;
+            _settings.Save();
+        }
+
+        private void ApplySidebarWidth()
+        {
+            if (!IsHandleCreated) return;
+            int distance = LogicalToDeviceUnits(_settings.SidebarWidth);
+            // 視窗較窄時，確保右側內容區仍保有最小寬度
+            int max = splitContainer.Width - splitContainer.Panel2MinSize - splitContainer.SplitterWidth;
+            if (max > splitContainer.Panel1MinSize) distance = Math.Min(distance, max);
+
+            bool syncing = _syncingUi;
+            _syncingUi = true; // 程式設定位置也會觸發 SplitterMoved，不可回寫成設定
+            try
             {
-                _settings.SidebarVisible = visible;
-                _settings.Save();
+                splitContainer.SplitterDistance = Math.Max(splitContainer.Panel1MinSize, distance);
+            }
+            catch (InvalidOperationException) { }
+            catch (ArgumentOutOfRangeException) { }
+            finally
+            {
+                _syncingUi = syncing;
             }
         }
 
         private void OnAutoReloadChanged()
         {
-            bool on = btnAutoReload.Checked;
+            if (_syncingUi) return;
+            _settings.AutoReload = btnAutoReload.Checked;
+            _settings.Save();
+            UpdateAutoReloadUi();
+        }
+
+        private void UpdateAutoReloadUi()
+        {
+            bool on = _settings.AutoReload;
             btnAutoReload.Text = on ? "⏱ 自動重新載入：開" : "⏱ 自動重新載入：關";
             pollTimer.Enabled = on;
-            // 啟動時還原設定也會走到這裡，值相同就不重寫設定檔
-            if (_settings.AutoReload != on)
-            {
-                _settings.AutoReload = on;
-                _settings.Save();
-            }
             // 建構函式還原設定時表單尚未顯示、也還沒有分頁，不需要立即檢查
             if (on && IsHandleCreated) PollFileChanges();
         }
@@ -530,14 +566,31 @@ namespace ClaudeCodeSessionViewer
 
         private async Task OnOptionsChangedAsync()
         {
-            _options.ShowThinking = miShowThinking.Checked;
-            _options.ShowToolCalls = miShowToolCalls.Checked;
-            _options.ShowToolResults = miShowToolResults.Checked;
-            _options.ShowSidechain = miShowSidechain.Checked;
-            _options.ShowMeta = miShowMeta.Checked;
-            // 隱藏工具呼叫時，工具結果選項沒有意義
-            miShowToolResults.Enabled = miShowToolCalls.Checked;
+            if (_syncingUi) return;
+            _settings.ShowThinking = miShowThinking.Checked;
+            _settings.ShowToolCalls = miShowToolCalls.Checked;
+            _settings.ShowToolResults = miShowToolResults.Checked;
+            _settings.ShowSidechain = miShowSidechain.Checked;
+            _settings.ShowMeta = miShowMeta.Checked;
+            _settings.Save();
+            SyncDisplayOptions();
+            await RerenderAllAsync();
+        }
 
+        private void SyncDisplayOptions()
+        {
+            _options.ShowThinking = _settings.ShowThinking;
+            _options.ShowToolCalls = _settings.ShowToolCalls;
+            _options.ShowToolResults = _settings.ShowToolResults;
+            _options.ShowSidechain = _settings.ShowSidechain;
+            _options.ShowMeta = _settings.ShowMeta;
+            // 隱藏工具呼叫時，工具結果選項沒有意義
+            miShowToolResults.Enabled = _settings.ShowToolCalls;
+        }
+
+        /// <summary>重繪目前分頁；背景分頁只標記，切換過去時才重繪。</summary>
+        private async Task RerenderAllAsync()
+        {
             var active = ActiveTab;
             foreach (var tab in Tabs.Where(t => !t.IsEmpty && t != active))
                 tab.NeedsRender = true;
@@ -682,6 +735,63 @@ namespace ClaudeCodeSessionViewer
         private static bool Contains(string text, string filter)
         {
             return text != null && text.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        #endregion
+
+        #region 設定
+
+        /// <summary>
+        /// 依 _settings 同步所有控制項並套用效果。工具列、選單與設定對話框都改同一份設定，
+        /// 這裡是唯一把設定反映到 UI 的地方，避免各處各自維護而不一致。
+        /// </summary>
+        private void ApplySettingsToUi()
+        {
+            _syncingUi = true;
+            try
+            {
+                miShowThinking.Checked = _settings.ShowThinking;
+                miShowToolCalls.Checked = _settings.ShowToolCalls;
+                miShowToolResults.Checked = _settings.ShowToolResults;
+                miShowSidechain.Checked = _settings.ShowSidechain;
+                miShowMeta.Checked = _settings.ShowMeta;
+                btnAutoReload.Checked = _settings.AutoReload;
+                btnToggleSidebar.Checked = _settings.SidebarVisible;
+                splitContainer.Panel1Collapsed = !_settings.SidebarVisible;
+            }
+            finally
+            {
+                _syncingUi = false;
+            }
+
+            SyncDisplayOptions();
+            UpdateAutoReloadUi();
+            UpdateThemeMenu();
+            ApplyThemeToTabs();
+            ApplySidebarWidth();
+        }
+
+        private async Task ShowSettingsDialogAsync()
+        {
+            AppSettings result;
+            using (var dlg = new SettingsForm(_settings))
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK || dlg.Result == null) return;
+                result = dlg.Result;
+            }
+
+            bool optionsChanged = result.ShowThinking != _settings.ShowThinking
+                || result.ShowToolCalls != _settings.ShowToolCalls
+                || result.ShowToolResults != _settings.ShowToolResults
+                || result.ShowSidechain != _settings.ShowSidechain
+                || result.ShowMeta != _settings.ShowMeta;
+
+            result.Normalize();
+            _settings = result;
+            _settings.Save();
+            ApplySettingsToUi();
+            SetStatus("已套用設定");
+            if (optionsChanged) await RerenderAllAsync();
         }
 
         #endregion

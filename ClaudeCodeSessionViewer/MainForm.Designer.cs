@@ -36,6 +36,7 @@ namespace ClaudeCodeSessionViewer
             this.miThemeSystem = new System.Windows.Forms.ToolStripMenuItem();
             this.miThemeLight = new System.Windows.Forms.ToolStripMenuItem();
             this.miThemeDark = new System.Windows.Forms.ToolStripMenuItem();
+            this.btnSettings = new System.Windows.Forms.ToolStripButton();
             this.sep3 = new System.Windows.Forms.ToolStripSeparator();
             this.btnExport = new System.Windows.Forms.ToolStripButton();
             this.btnCopy = new System.Windows.Forms.ToolStripButton();
@@ -92,6 +93,7 @@ namespace ClaudeCodeSessionViewer
             this.sep2,
             this.ddOptions,
             this.ddTheme,
+            this.btnSettings,
             this.sep3,
             this.btnExport,
             this.btnCopy,
@@ -217,6 +219,13 @@ namespace ClaudeCodeSessionViewer
             //
             this.miThemeDark.Name = "miThemeDark";
             this.miThemeDark.Text = "暗色";
+            //
+            // btnSettings
+            //
+            this.btnSettings.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Text;
+            this.btnSettings.Name = "btnSettings";
+            this.btnSettings.Text = "⚙ 設定";
+            this.btnSettings.ToolTipText = "開啟設定，可恢復預設值 (Ctrl+,)";
             //
             // btnExport
             //
@@ -490,6 +499,7 @@ namespace ClaudeCodeSessionViewer
         private System.Windows.Forms.ToolStripMenuItem miThemeSystem;
         private System.Windows.Forms.ToolStripMenuItem miThemeLight;
         private System.Windows.Forms.ToolStripMenuItem miThemeDark;
+        private System.Windows.Forms.ToolStripButton btnSettings;
         private System.Windows.Forms.ToolStripSeparator sep3;
         private System.Windows.Forms.ToolStripButton btnExport;
         private System.Windows.Forms.ToolStripButton btnCopy;

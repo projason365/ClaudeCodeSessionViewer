@@ -34,19 +34,47 @@ namespace ClaudeCodeSessionViewer.Services
         /// <summary>是否顯示左側 session 清單。</summary>
         public bool SidebarVisible { get; set; } = true;
 
+        public const int MinSidebarWidth = 150;
+        public const int MaxSidebarWidth = 800;
+        public const int DefaultSidebarWidth = 340;
+
+        /// <summary>
+        /// 側欄寬度，以 96 DPI（100% 縮放）的邏輯像素儲存，
+        /// 在不同縮放比例的螢幕上開啟時才會維持相同的視覺寬度。
+        /// </summary>
+        public int SidebarWidth { get; set; } = DefaultSidebarWidth;
+
+        // 對話內容的顯示選項，預設值與 DisplayOptions 一致
+        public bool ShowThinking { get; set; } = true;
+        public bool ShowToolCalls { get; set; } = true;
+        public bool ShowToolResults { get; set; } = true;
+        public bool ShowSidechain { get; set; } = true;
+        public bool ShowMeta { get; set; }
+
+        public AppSettings Clone() => (AppSettings)MemberwiseClone();
+
         /// <summary>讀取設定；檔案不存在或內容損毀時回傳預設值，不讓設定問題阻擋程式啟動。</summary>
         public static AppSettings Load()
         {
+            var settings = new AppSettings();
             try
             {
                 if (File.Exists(FilePath))
-                    return JsonConvert.DeserializeObject<AppSettings>(File.ReadAllText(FilePath, Encoding.UTF8)) ?? new AppSettings();
+                    settings = JsonConvert.DeserializeObject<AppSettings>(File.ReadAllText(FilePath, Encoding.UTF8)) ?? settings;
             }
             catch (Exception)
             {
                 // 讀取失敗時沿用預設值
             }
-            return new AppSettings();
+            settings.Normalize();
+            return settings;
+        }
+
+        /// <summary>修正手動編輯設定檔造成的超出範圍值，避免版面錯亂。</summary>
+        public void Normalize()
+        {
+            SidebarWidth = Math.Max(MinSidebarWidth, Math.Min(MaxSidebarWidth, SidebarWidth));
+            if (!Enum.IsDefined(typeof(AppTheme), Theme)) Theme = AppTheme.System;
         }
 
         public void Save()
