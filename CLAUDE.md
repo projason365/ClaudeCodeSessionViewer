@@ -30,7 +30,7 @@ dotnet build ClaudeCodeSessionViewer.sln -c Debug
   - 以 `FileShare.ReadWrite` 開檔，因為 Claude Code 可能仍在寫入；不完整的行計入 `SkippedLines` 而非中斷。
 - **`Services/MarkdownBuilder.cs`**：產出的 Markdown 同時用於畫面與匯出，因此以標準 Markdown 為主，只用 `<div class="msg ...">` 外框與 `<details>` 摺疊。連續的 assistant 訊息合併成同一張卡片（一個使用者回合）。文字中的 HTML 標籤會被跳脫；Claude Code 注入的自訂標籤（名稱含 `-`，如 `system-reminder`、`command-name`）轉成摺疊區塊或指令行。code fence 長度依內容動態決定。`DisplayOptions` 控制顯示項目與截斷上限。
 - **`Services/HtmlRenderer.cs`**：Markdig pipeline 刻意**不用** `UseAdvancedExtensions`（GenericAttributes 會誤判 `{...}`）。頁面帶 CSP 禁止所有腳本與外部資源；CSS 來自內嵌資源 `Resources/viewer.css`（LogicalName 定義在 csproj）。
-- **`Services/SessionRepository.cs`**：掃描 projects 目錄，只讀檔案開頭取得 `aiTitle`、`cwd`、首則提問，依檔案大小與修改時間快取。專案與 session 皆依最後修改時間由新到舊排序。專案顯示名稱用記錄中的 `cwd`（資料夾名稱的編碼無法可靠還原）。
+- **`Services/SessionRepository.cs`**：掃描 projects 目錄，只讀檔案開頭取得 `aiTitle`、`cwd`、首則提問，依檔案大小與修改時間快取。清單的實際排序（名稱 / 最後修改時間、遞增 / 遞減，依使用者設定）在 `MainForm.PopulateTree` 的 `SortItems` 進行，專案與 session 套用相同規則。專案顯示名稱用記錄中的 `cwd`（資料夾名稱的編碼無法可靠還原）。
 - **`SessionTabPage.cs`**：每個分頁一個 WebView2，共用同一個 `CoreWebView2Environment`。HTML 寫到 `%TEMP%\ClaudeCodeSessionViewer\<pid>\tab<N>.html`，透過 `SetVirtualHostNameToFolderMapping`（`session.viewer.local`）載入，以避開 `NavigateToString` 的 2MB 上限（含截圖的 session 常達數 MB）。重新渲染前以腳本擷取捲動位置/展開狀態，載入後還原。檔案拖放靠宿主注入的腳本（不受頁面 CSP 限制）以 `postMessageWithAdditionalObjects` 回傳檔案路徑。
 - **`MainForm.cs`**：分頁管理、清單、工具列、狀態列。自動重新載入以 `pollTimer` 輪詢檔案長度與修改時間（不用 FileSystemWatcher）；背景分頁只標記 `NeedsReload` / `NeedsRender`，切換過去時才處理。非同步載入以遞增版本號丟棄過時結果。
 
@@ -39,7 +39,7 @@ dotnet build ClaudeCodeSessionViewer.sln -c Debug
 - **高 DPI**：PerMonitorV2 設定在 `App.config`（`app.manifest` 只宣告 supportedOS，不重複宣告 dpiAware）。`AutoScaleMode.Dpi`，設計尺寸以 96 DPI 為基準；執行期像素值要用 `LogicalToDeviceUnits` 換算。`SplitContainer` 側欄寬度與視窗大小在 `DpiChanged` 時手動修正，啟動時以 `FitToWorkingArea` 限制在螢幕工作區內。
 - **系統管理員身分執行**：UIPI 會阻擋來自一般權限檔案總管的 OLE 拖放，因此改用 `WM_DROPFILES` + `ChangeWindowMessageFilterEx`，並關閉所有控制項與 WebView2 的 OLE 拖放目標。修改拖放邏輯時兩種權限都要考慮。
 - **主題**：只作用於 WebView2 內容（WinForms 外框維持亮色）。以 `CoreWebView2.Profile.PreferredColorScheme` 決定 `viewer.css` 的 `prefers-color-scheme` 結果，切換時不需重新渲染；`DefaultBackgroundColor` 須與 CSS 的 `--bg` 一致以免閃爍。
-- **使用者設定**（主題、自動重新載入、側欄顯示與寬度、顯示選項）存於 `%LOCALAPPDATA%\ClaudeCodeSessionViewer\settings.json`（`Services/AppSettings.cs`）。工具列、選單與 `SettingsForm` 都改同一份 `_settings`，`MainForm.ApplySettingsToUi()` 是唯一把設定反映到控制項的地方；同步期間以 `_syncingUi` 讓控制項事件不重複存檔或重繪。新增設定時：在 `AppSettings` 加欄位（預設值即「恢復預設值」的值）、在 `ApplySettingsToUi` 與 `SettingsForm` 的 `LoadFrom` / `ReadSettings` 各補一處。
+- **使用者設定**（主題、自動重新載入、側欄顯示與寬度、清單排序、顯示選項）存於 `%LOCALAPPDATA%\ClaudeCodeSessionViewer\settings.json`（`Services/AppSettings.cs`）。工具列、選單與 `SettingsForm` 都改同一份 `_settings`，`MainForm.ApplySettingsToUi()` 是唯一把設定反映到控制項的地方；同步期間以 `_syncingUi` 讓控制項事件不重複存檔或重繪。新增設定時：在 `AppSettings` 加欄位（預設值即「恢復預設值」的值）、在 `ApplySettingsToUi` 與 `SettingsForm` 的 `LoadFrom` / `ReadSettings` 各補一處。
 - 側欄寬度以 96 DPI 邏輯像素儲存，套用時以 `LogicalToDeviceUnits` 換算；DPI 變更期間（`_dpiChanging`）的 `SplitterMoved` 不存檔。
 - 在建構函式中還原設定時表單尚無 handle 與分頁，事件處理常式不可假設 UI 已就緒（例如 `TabControl.SelectedTab` 在無分頁且無 handle 時會丟 NRE）。
 - 外部連結只允許 http/https/mailto，交由系統預設瀏覽器開啟；WebView2 本身只顯示產生的頁面。
