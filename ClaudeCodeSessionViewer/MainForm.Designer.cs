@@ -59,6 +59,7 @@ namespace ClaudeCodeSessionViewer
             this.layoutFilter = new System.Windows.Forms.TableLayoutPanel();
             this.btnClearFilter = new System.Windows.Forms.Button();
             this.btnSearchContent = new System.Windows.Forms.ToolStripButton();
+            this.btnShortcuts = new System.Windows.Forms.ToolStripButton();
             this.tabControl = new System.Windows.Forms.TabControl();
             this.splitContent = new System.Windows.Forms.SplitContainer();
             this.searchPanel = new ClaudeCodeSessionViewer.SearchPanel();
@@ -114,7 +115,8 @@ namespace ClaudeCodeSessionViewer
             this.sep3,
             this.btnExport,
             this.btnCopy,
-            this.btnOpenFolder});
+            this.btnOpenFolder,
+            this.btnShortcuts});
             this.toolStrip.Location = new System.Drawing.Point(0, 0);
             this.toolStrip.Name = "toolStrip";
             this.toolStrip.Padding = new System.Windows.Forms.Padding(4, 2, 4, 2);
@@ -157,6 +159,14 @@ namespace ClaudeCodeSessionViewer
             this.ddSort.Name = "ddSort";
             this.ddSort.Text = "⇅ 排序";
             this.ddSort.ToolTipText = "session 清單排序；再次點選目前的排序依據可切換遞增 / 遞減";
+            //
+            // btnShortcuts
+            //
+            this.btnShortcuts.Alignment = System.Windows.Forms.ToolStripItemAlignment.Right;
+            this.btnShortcuts.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Text;
+            this.btnShortcuts.Name = "btnShortcuts";
+            this.btnShortcuts.Text = "⌨ 快速鍵";
+            this.btnShortcuts.ToolTipText = "顯示快速鍵說明 (F1)";
             //
             // btnSearchContent
             //
@@ -653,6 +663,7 @@ namespace ClaudeCodeSessionViewer
         private System.Windows.Forms.TableLayoutPanel layoutFilter;
         private System.Windows.Forms.Button btnClearFilter;
         private System.Windows.Forms.ToolStripButton btnSearchContent;
+        private System.Windows.Forms.ToolStripButton btnShortcuts;
         private System.Windows.Forms.TabControl tabControl;
         private System.Windows.Forms.SplitContainer splitContent;
         private ClaudeCodeSessionViewer.SearchPanel searchPanel;

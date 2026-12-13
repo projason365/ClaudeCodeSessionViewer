@@ -86,6 +86,7 @@ namespace ClaudeCodeSessionViewer
             btnOpenFolder.Click += (s, e) => OpenContainingFolder(ActiveTab?.FilePath);
 
             btnSettings.Click += async (s, e) => await ShowSettingsDialogAsync();
+            btnShortcuts.Click += (s, e) => ShowShortcutHelp();
             btnToggleSidebar.CheckedChanged += (s, e) => OnSidebarToggled();
             splitContainer.SplitterMoved += (s, e) => OnSplitterMoved();
             splitContent.SplitterMoved += (s, e) => OnSearchSplitterMoved();
@@ -241,7 +242,8 @@ namespace ClaudeCodeSessionViewer
             Keys.Control | Keys.Shift | Keys.Tab,
             Keys.Control | Keys.S,
             Keys.Control | Keys.Shift | Keys.F,
-            Keys.Control | Keys.Oemcomma
+            Keys.Control | Keys.Oemcomma,
+            Keys.F1
         };
 
         // 最近一次經 ProcessCmdKey 處理的快速鍵；若日後 WebView2 也把按鍵轉給 WinForms，
@@ -258,6 +260,12 @@ namespace ClaudeCodeSessionViewer
                 return true;
             }
             return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        private void ShowShortcutHelp()
+        {
+            using (var dlg = new ShortcutHelpForm())
+                dlg.ShowDialog(this);
         }
 
         /// <summary>內容區（WebView2）中按下的快速鍵，由分頁的注入腳本攔截後轉來。</summary>
@@ -306,6 +314,9 @@ namespace ClaudeCodeSessionViewer
                     return true;
                 case Keys.Control | Keys.Oemcomma:
                     var settings = ShowSettingsDialogAsync();
+                    return true;
+                case Keys.F1:
+                    ShowShortcutHelp();
                     return true;
             }
             return false;
