@@ -66,7 +66,8 @@ dotnet build ClaudeCodeSessionViewer.sln -c Release
 | Ctrl+Tab / Ctrl+Shift+Tab | 切換分頁 |
 | Ctrl+S | 匯出 Markdown |
 | Ctrl+, | 開啟設定 |
-| Ctrl+Shift+F | 開啟內容搜尋面板（面板中按 Esc 關閉） || Ctrl+F | 在頁面中尋找 |
+| Ctrl+Shift+F | 開啟內容搜尋面板（面板中按 Esc 關閉） |
+| F1 | 顯示快速鍵說明（亦可點選工具列右側的「⌨ 快速鍵」） || Ctrl+F | 在頁面中尋找 |
 | Esc（篩選框中） | 清除篩選 |
 
 除了標註「篩選框中」「面板中」的按鍵外，快速鍵在主視窗任何位置都有效，包括焦點在右側內容區時。
