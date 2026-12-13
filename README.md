@@ -14,6 +14,7 @@
 - 支援拖放檔案、命令列參數開檔；開啟非 Claude Code session 的檔案時會顯示警告
 - 支援高 DPI（Per-Monitor V2）
 - 對話內容可選擇亮色、暗色或跟隨 Windows 的亮 / 暗色設定（工具列、清單等視窗外框維持亮色）
+- 「設定」對話框可集中調整主題、側欄、顯示選項與自動重新載入，並可恢復預設值；這些設定會自動記住
 
 ## 系統需求
 
@@ -62,6 +63,7 @@ dotnet build ClaudeCodeSessionViewer.sln -c Release
 | Ctrl+W | 關閉分頁（亦可用滑鼠中鍵點選分頁標籤） |
 | Ctrl+Tab / Ctrl+Shift+Tab | 切換分頁 |
 | Ctrl+S | 匯出 Markdown |
+| Ctrl+, | 開啟設定 |
 | Ctrl+F | 在頁面中尋找 |
 
 ### 狀態列
@@ -78,7 +80,7 @@ dotnet build ClaudeCodeSessionViewer.sln -c Release
 - 本工具只讀取 session 檔，不會修改內容；Claude Code 正在寫入的檔案也能開啟。
 - 以系統管理員身分執行時，Windows 會限制從一般權限的檔案總管拖放，程式已改用相容的拖放機制處理，標題列會顯示「（系統管理員）」。
 - 對話內容中的連結會以系統預設瀏覽器開啟；頁面本身禁止執行腳本。
-- WebView2 的使用者資料存放於 `%LOCALAPPDATA%\ClaudeCodeSessionViewer\WebView2`。
+- 設定存放於 `%LOCALAPPDATA%\ClaudeCodeSessionViewer\settings.json`；WebView2 的使用者資料存放於 `%LOCALAPPDATA%\ClaudeCodeSessionViewer\WebView2`。
 
 ## 使用套件
 

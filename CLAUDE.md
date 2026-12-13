@@ -39,7 +39,9 @@ dotnet build ClaudeCodeSessionViewer.sln -c Debug
 - **高 DPI**：PerMonitorV2 設定在 `App.config`（`app.manifest` 只宣告 supportedOS，不重複宣告 dpiAware）。`AutoScaleMode.Dpi`，設計尺寸以 96 DPI 為基準；執行期像素值要用 `LogicalToDeviceUnits` 換算。`SplitContainer` 側欄寬度與視窗大小在 `DpiChanged` 時手動修正，啟動時以 `FitToWorkingArea` 限制在螢幕工作區內。
 - **系統管理員身分執行**：UIPI 會阻擋來自一般權限檔案總管的 OLE 拖放，因此改用 `WM_DROPFILES` + `ChangeWindowMessageFilterEx`，並關閉所有控制項與 WebView2 的 OLE 拖放目標。修改拖放邏輯時兩種權限都要考慮。
 - **主題**：只作用於 WebView2 內容（WinForms 外框維持亮色）。以 `CoreWebView2.Profile.PreferredColorScheme` 決定 `viewer.css` 的 `prefers-color-scheme` 結果，切換時不需重新渲染；`DefaultBackgroundColor` 須與 CSS 的 `--bg` 一致以免閃爍。
-- **使用者設定**（主題、自動重新載入）存於 `%LOCALAPPDATA%\ClaudeCodeSessionViewer\settings.json`（`Services/AppSettings.cs`）。在建構函式中還原設定時表單尚無 handle 與分頁，事件處理常式不可假設 UI 已就緒（例如 `TabControl.SelectedTab` 在無分頁且無 handle 時會丟 NRE）。
+- **使用者設定**（主題、自動重新載入、側欄顯示與寬度、顯示選項）存於 `%LOCALAPPDATA%\ClaudeCodeSessionViewer\settings.json`（`Services/AppSettings.cs`）。工具列、選單與 `SettingsForm` 都改同一份 `_settings`，`MainForm.ApplySettingsToUi()` 是唯一把設定反映到控制項的地方；同步期間以 `_syncingUi` 讓控制項事件不重複存檔或重繪。新增設定時：在 `AppSettings` 加欄位（預設值即「恢復預設值」的值）、在 `ApplySettingsToUi` 與 `SettingsForm` 的 `LoadFrom` / `ReadSettings` 各補一處。
+- 側欄寬度以 96 DPI 邏輯像素儲存，套用時以 `LogicalToDeviceUnits` 換算；DPI 變更期間（`_dpiChanging`）的 `SplitterMoved` 不存檔。
+- 在建構函式中還原設定時表單尚無 handle 與分頁，事件處理常式不可假設 UI 已就緒（例如 `TabControl.SelectedTab` 在無分頁且無 handle 時會丟 NRE）。
 - 外部連結只允許 http/https/mailto，交由系統預設瀏覽器開啟；WebView2 本身只顯示產生的頁面。
 
 ## 慣例
