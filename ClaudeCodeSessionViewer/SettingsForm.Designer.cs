@@ -31,6 +31,10 @@ namespace ClaudeCodeSessionViewer
             this.lblSidebarWidth = new System.Windows.Forms.Label();
             this.numSidebarWidth = new System.Windows.Forms.NumericUpDown();
             this.lblSidebarWidthUnit = new System.Windows.Forms.Label();
+            this.flowSort = new System.Windows.Forms.FlowLayoutPanel();
+            this.lblSort = new System.Windows.Forms.Label();
+            this.cboSortField = new System.Windows.Forms.ComboBox();
+            this.cboSortOrder = new System.Windows.Forms.ComboBox();
             this.grpContent = new System.Windows.Forms.GroupBox();
             this.flowContent = new System.Windows.Forms.FlowLayoutPanel();
             this.chkShowThinking = new System.Windows.Forms.CheckBox();
@@ -52,6 +56,7 @@ namespace ClaudeCodeSessionViewer
             this.flowLayout.SuspendLayout();
             this.flowSidebarWidth.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.numSidebarWidth)).BeginInit();
+            this.flowSort.SuspendLayout();
             this.grpContent.SuspendLayout();
             this.flowContent.SuspendLayout();
             this.grpBehavior.SuspendLayout();
@@ -138,6 +143,7 @@ namespace ClaudeCodeSessionViewer
             this.flowLayout.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
             this.flowLayout.Controls.Add(this.chkSidebarVisible);
             this.flowLayout.Controls.Add(this.flowSidebarWidth);
+            this.flowLayout.Controls.Add(this.flowSort);
             this.flowLayout.FlowDirection = System.Windows.Forms.FlowDirection.TopDown;
             this.flowLayout.Location = new System.Drawing.Point(8, 20);
             this.flowLayout.Name = "flowLayout";
@@ -187,6 +193,40 @@ namespace ClaudeCodeSessionViewer
             this.lblSidebarWidthUnit.Name = "lblSidebarWidthUnit";
             this.lblSidebarWidthUnit.TabIndex = 2;
             this.lblSidebarWidthUnit.Text = "像素（以 100% 縮放計算，拖曳分隔線也會更新）";
+            //
+            // flowSort
+            //
+            this.flowSort.AutoSize = true;
+            this.flowSort.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+            this.flowSort.Controls.Add(this.lblSort);
+            this.flowSort.Controls.Add(this.cboSortField);
+            this.flowSort.Controls.Add(this.cboSortOrder);
+            this.flowSort.Margin = new System.Windows.Forms.Padding(0);
+            this.flowSort.Name = "flowSort";
+            this.flowSort.TabIndex = 2;
+            this.flowSort.WrapContents = false;
+            //
+            // lblSort
+            //
+            this.lblSort.AutoSize = true;
+            this.lblSort.Margin = new System.Windows.Forms.Padding(3, 7, 3, 0);
+            this.lblSort.Name = "lblSort";
+            this.lblSort.TabIndex = 0;
+            this.lblSort.Text = "清單排序：";
+            //
+            // cboSortField
+            //
+            this.cboSortField.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+            this.cboSortField.Name = "cboSortField";
+            this.cboSortField.Size = new System.Drawing.Size(130, 23);
+            this.cboSortField.TabIndex = 1;
+            //
+            // cboSortOrder
+            //
+            this.cboSortOrder.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+            this.cboSortOrder.Name = "cboSortOrder";
+            this.cboSortOrder.Size = new System.Drawing.Size(80, 23);
+            this.cboSortOrder.TabIndex = 2;
             //
             // grpContent
             //
@@ -372,6 +412,8 @@ namespace ClaudeCodeSessionViewer
             this.flowSidebarWidth.ResumeLayout(false);
             this.flowSidebarWidth.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)(this.numSidebarWidth)).EndInit();
+            this.flowSort.ResumeLayout(false);
+            this.flowSort.PerformLayout();
             this.grpContent.ResumeLayout(false);
             this.grpContent.PerformLayout();
             this.flowContent.ResumeLayout(false);
@@ -400,6 +442,10 @@ namespace ClaudeCodeSessionViewer
         private System.Windows.Forms.Label lblSidebarWidth;
         private System.Windows.Forms.NumericUpDown numSidebarWidth;
         private System.Windows.Forms.Label lblSidebarWidthUnit;
+        private System.Windows.Forms.FlowLayoutPanel flowSort;
+        private System.Windows.Forms.Label lblSort;
+        private System.Windows.Forms.ComboBox cboSortField;
+        private System.Windows.Forms.ComboBox cboSortOrder;
         private System.Windows.Forms.GroupBox grpContent;
         private System.Windows.Forms.FlowLayoutPanel flowContent;
         private System.Windows.Forms.CheckBox chkShowThinking;

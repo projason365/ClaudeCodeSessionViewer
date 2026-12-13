@@ -14,6 +14,20 @@ namespace ClaudeCodeSessionViewer.Services
         Dark
     }
 
+    /// <summary>session 清單的排序依據；專案與其下的 session 採用相同規則。</summary>
+    public enum ListSortField
+    {
+        /// <summary>專案依路徑、session 依標題。</summary>
+        Name,
+        LastModified
+    }
+
+    public enum ListSortOrder
+    {
+        Ascending,
+        Descending
+    }
+
     /// <summary>
     /// 使用者偏好設定，存放在 LocalAppData 的 JSON 檔。
     /// 不使用 Properties.Settings：其儲存路徑會隨 exe 位置與版本號改變，升級後設定就消失了。
@@ -51,6 +65,12 @@ namespace ClaudeCodeSessionViewer.Services
         public bool ShowSidechain { get; set; } = true;
         public bool ShowMeta { get; set; }
 
+        [JsonConverter(typeof(StringEnumConverter))]
+        public ListSortField SortField { get; set; } = ListSortField.LastModified;
+
+        [JsonConverter(typeof(StringEnumConverter))]
+        public ListSortOrder SortOrder { get; set; } = ListSortOrder.Descending;
+
         public AppSettings Clone() => (AppSettings)MemberwiseClone();
 
         /// <summary>讀取設定；檔案不存在或內容損毀時回傳預設值，不讓設定問題阻擋程式啟動。</summary>
@@ -75,6 +95,8 @@ namespace ClaudeCodeSessionViewer.Services
         {
             SidebarWidth = Math.Max(MinSidebarWidth, Math.Min(MaxSidebarWidth, SidebarWidth));
             if (!Enum.IsDefined(typeof(AppTheme), Theme)) Theme = AppTheme.System;
+            if (!Enum.IsDefined(typeof(ListSortField), SortField)) SortField = ListSortField.LastModified;
+            if (!Enum.IsDefined(typeof(ListSortOrder), SortOrder)) SortOrder = ListSortOrder.Descending;
         }
 
         public void Save()

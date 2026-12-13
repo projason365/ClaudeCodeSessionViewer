@@ -89,6 +89,11 @@ namespace ClaudeCodeSessionViewer
             foreach (var item in new[] { miShowThinking, miShowToolCalls, miShowToolResults, miShowSidechain, miShowMeta })
                 item.CheckedChanged += async (s, e) => await OnOptionsChangedAsync();
 
+            miSortName.Click += (s, e) => OnSortFieldClicked(ListSortField.Name);
+            miSortModified.Click += (s, e) => OnSortFieldClicked(ListSortField.LastModified);
+            miSortAscending.Click += (s, e) => SetSort(_settings.SortField, ListSortOrder.Ascending);
+            miSortDescending.Click += (s, e) => SetSort(_settings.SortField, ListSortOrder.Descending);
+
             miThemeSystem.Click += (s, e) => SetTheme(AppTheme.System);
             miThemeLight.Click += (s, e) => SetTheme(AppTheme.Light);
             miThemeDark.Click += (s, e) => SetTheme(AppTheme.Dark);
@@ -629,9 +634,59 @@ namespace ClaudeCodeSessionViewer
             if (ActiveTab?.IsEmpty != false) SetStatus(_listStatus);
         }
 
+        /// <summary>點選排序依據：與目前相同時切換遞增 / 遞減（如同點選表格欄位標題），不同時沿用目前的順序。</summary>
+        private void OnSortFieldClicked(ListSortField field)
+        {
+            var order = _settings.SortOrder;
+            if (field == _settings.SortField)
+                order = order == ListSortOrder.Ascending ? ListSortOrder.Descending : ListSortOrder.Ascending;
+            SetSort(field, order);
+        }
+
+        private void SetSort(ListSortField field, ListSortOrder order)
+        {
+            if (field == _settings.SortField && order == _settings.SortOrder) return;
+            _settings.SortField = field;
+            _settings.SortOrder = order;
+            _settings.Save();
+            UpdateSortMenu();
+            PopulateTree();
+        }
+
+        private void UpdateSortMenu()
+        {
+            bool asc = _settings.SortOrder == ListSortOrder.Ascending;
+            var arrow = asc ? "  ↑" : "  ↓";
+            miSortName.Checked = _settings.SortField == ListSortField.Name;
+            miSortModified.Checked = _settings.SortField == ListSortField.LastModified;
+            // 在目前的排序依據旁標示方向，提示再點一次會反轉
+            miSortName.Text = "名稱" + (miSortName.Checked ? arrow : "");
+            miSortModified.Text = "最後修改時間" + (miSortModified.Checked ? arrow : "");
+            miSortAscending.Checked = asc;
+            miSortDescending.Checked = !asc;
+        }
+
         /// <summary>
-        /// 依篩選條件重建清單。專案與 session 都以最後修改時間由新到舊排列（排序在 SessionRepository 完成），
-        /// 重建時保留使用者已展開的專案，避免重新整理後清單全部收合。
+        /// 名稱以目前文化（zh-TW）比較，中文依筆劃排序，與檔案總管的習慣接近；
+        /// 相同時再以修改時間由新到舊排列，讓順序穩定。
+        /// </summary>
+        private IEnumerable<T> SortItems<T>(IEnumerable<T> items, Func<T, string> name, Func<T, DateTime> modified)
+        {
+            bool desc = _settings.SortOrder == ListSortOrder.Descending;
+            var comparer = StringComparer.CurrentCultureIgnoreCase;
+            IOrderedEnumerable<T> sorted;
+            if (_settings.SortField == ListSortField.Name)
+            {
+                sorted = desc ? items.OrderByDescending(name, comparer) : items.OrderBy(name, comparer);
+                return sorted.ThenByDescending(modified);
+            }
+            sorted = desc ? items.OrderByDescending(modified) : items.OrderBy(modified);
+            return sorted.ThenBy(name, comparer);
+        }
+
+        /// <summary>
+        /// 依篩選條件與排序設定重建清單，專案與其下的 session 採用相同排序規則。
+        /// 重建時保留使用者已展開的專案，避免重新整理或改變排序後清單全部收合。
         /// </summary>
         private void PopulateTree()
         {
@@ -648,12 +703,13 @@ namespace ClaudeCodeSessionViewer
             try
             {
                 treeSessions.Nodes.Clear();
-                foreach (var project in _projects)
+                foreach (var project in SortItems(_projects, p => p.DisplayName, p => p.LastWriteTime))
                 {
                     bool projectMatch = !filtering || Contains(project.DisplayName, filter) || Contains(project.DirectoryName, filter);
-                    var sessions = projectMatch
+                    var matched = projectMatch
                         ? project.Sessions
-                        : project.Sessions.Where(s => Contains(s.DisplayTitle, filter) || Contains(s.SessionId, filter)).ToList();
+                        : project.Sessions.Where(s => Contains(s.DisplayTitle, filter) || Contains(s.SessionId, filter));
+                    var sessions = SortItems(matched, s => s.DisplayTitle, s => s.LastWriteTime).ToList();
                     if (sessions.Count == 0) continue;
 
                     var projectNode = new TreeNode(string.Format("{0}  ({1})", project.DisplayName, sessions.Count))
@@ -784,6 +840,8 @@ namespace ClaudeCodeSessionViewer
             UpdateThemeMenu();
             ApplyThemeToTabs();
             ApplySidebarWidth();
+            UpdateSortMenu();
+            if (_projects.Count > 0) PopulateTree();
         }
 
         private async Task ShowSettingsDialogAsync()

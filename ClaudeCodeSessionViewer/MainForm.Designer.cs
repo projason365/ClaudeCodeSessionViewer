@@ -22,6 +22,12 @@ namespace ClaudeCodeSessionViewer
             this.btnOpen = new System.Windows.Forms.ToolStripButton();
             this.btnToggleSidebar = new System.Windows.Forms.ToolStripButton();
             this.btnRefreshList = new System.Windows.Forms.ToolStripButton();
+            this.ddSort = new System.Windows.Forms.ToolStripDropDownButton();
+            this.miSortName = new System.Windows.Forms.ToolStripMenuItem();
+            this.miSortModified = new System.Windows.Forms.ToolStripMenuItem();
+            this.miSortSep = new System.Windows.Forms.ToolStripSeparator();
+            this.miSortAscending = new System.Windows.Forms.ToolStripMenuItem();
+            this.miSortDescending = new System.Windows.Forms.ToolStripMenuItem();
             this.sep1 = new System.Windows.Forms.ToolStripSeparator();
             this.btnReload = new System.Windows.Forms.ToolStripButton();
             this.btnAutoReload = new System.Windows.Forms.ToolStripButton();
@@ -87,6 +93,7 @@ namespace ClaudeCodeSessionViewer
             this.btnOpen,
             this.btnToggleSidebar,
             this.btnRefreshList,
+            this.ddSort,
             this.sep1,
             this.btnReload,
             this.btnAutoReload,
@@ -127,6 +134,43 @@ namespace ClaudeCodeSessionViewer
             this.btnRefreshList.Name = "btnRefreshList";
             this.btnRefreshList.Text = "🔄 重新整理清單";
             this.btnRefreshList.ToolTipText = "重新掃描 ~/.claude/projects (Shift+F5)";
+            //
+            // ddSort
+            //
+            this.ddSort.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Text;
+            this.ddSort.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
+            this.miSortName,
+            this.miSortModified,
+            this.miSortSep,
+            this.miSortAscending,
+            this.miSortDescending});
+            this.ddSort.Name = "ddSort";
+            this.ddSort.Text = "⇅ 排序";
+            this.ddSort.ToolTipText = "session 清單排序；再次點選目前的排序依據可切換遞增 / 遞減";
+            //
+            // miSortName
+            //
+            this.miSortName.Name = "miSortName";
+            this.miSortName.Text = "名稱";
+            //
+            // miSortModified
+            //
+            this.miSortModified.Name = "miSortModified";
+            this.miSortModified.Text = "最後修改時間";
+            //
+            // miSortSep
+            //
+            this.miSortSep.Name = "miSortSep";
+            //
+            // miSortAscending
+            //
+            this.miSortAscending.Name = "miSortAscending";
+            this.miSortAscending.Text = "遞增";
+            //
+            // miSortDescending
+            //
+            this.miSortDescending.Name = "miSortDescending";
+            this.miSortDescending.Text = "遞減";
             //
             // btnReload
             //
@@ -485,6 +529,12 @@ namespace ClaudeCodeSessionViewer
         private System.Windows.Forms.ToolStripButton btnOpen;
         private System.Windows.Forms.ToolStripButton btnToggleSidebar;
         private System.Windows.Forms.ToolStripButton btnRefreshList;
+        private System.Windows.Forms.ToolStripDropDownButton ddSort;
+        private System.Windows.Forms.ToolStripMenuItem miSortName;
+        private System.Windows.Forms.ToolStripMenuItem miSortModified;
+        private System.Windows.Forms.ToolStripSeparator miSortSep;
+        private System.Windows.Forms.ToolStripMenuItem miSortAscending;
+        private System.Windows.Forms.ToolStripMenuItem miSortDescending;
         private System.Windows.Forms.ToolStripSeparator sep1;
         private System.Windows.Forms.ToolStripButton btnReload;
         private System.Windows.Forms.ToolStripButton btnAutoReload;
