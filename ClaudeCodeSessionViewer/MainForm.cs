@@ -224,9 +224,52 @@ namespace ClaudeCodeSessionViewer
             return null;
         }
 
+        /// <summary>
+        /// 應用程式內全域的快速鍵。焦點在 WinForms 控制項時經由 ProcessCmdKey 處理；
+        /// 焦點在內容區（WebView2）時按鍵直接送進瀏覽器程序、不會經過 ProcessCmdKey，
+        /// 因此把這份清單交給分頁的注入腳本攔截後回傳。新增快速鍵時須同時修改這裡與 HandleShortcut。
+        /// </summary>
+        private static readonly Keys[] GlobalShortcuts =
+        {
+            Keys.Control | Keys.O,
+            Keys.F5,
+            Keys.Shift | Keys.F5,
+            Keys.Control | Keys.B,
+            Keys.Control | Keys.T,
+            Keys.Control | Keys.W,
+            Keys.Control | Keys.Tab,
+            Keys.Control | Keys.Shift | Keys.Tab,
+            Keys.Control | Keys.S,
+            Keys.Control | Keys.Shift | Keys.F,
+            Keys.Control | Keys.Oemcomma
+        };
+
+        // 最近一次經 ProcessCmdKey 處理的快速鍵；若日後 WebView2 也把按鍵轉給 WinForms，
+        // 頁面腳本回報的同一按鍵就略過，避免觸發兩次
+        private Keys _lastCmdKey;
+        private DateTime _lastCmdKeyTime;
+
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
-            // WebView2 取得焦點時，快速鍵也會經由控制項轉送到這裡
+            if (HandleShortcut(keyData))
+            {
+                _lastCmdKey = keyData;
+                _lastCmdKeyTime = DateTime.UtcNow;
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        /// <summary>內容區（WebView2）中按下的快速鍵，由分頁的注入腳本攔截後轉來。</summary>
+        private void OnPageShortcut(Keys keyData)
+        {
+            if (keyData == _lastCmdKey && (DateTime.UtcNow - _lastCmdKeyTime).TotalMilliseconds < 300) return;
+            HandleShortcut(keyData);
+        }
+
+        /// <returns>是否為本程式的快速鍵（已處理）。</returns>
+        private bool HandleShortcut(Keys keyData)
+        {
             switch (keyData)
             {
                 case Keys.Control | Keys.O:
@@ -265,7 +308,7 @@ namespace ClaudeCodeSessionViewer
                     var settings = ShowSettingsDialogAsync();
                     return true;
             }
-            return base.ProcessCmdKey(ref msg, keyData);
+            return false;
         }
 
         /// <summary>
@@ -324,7 +367,8 @@ namespace ClaudeCodeSessionViewer
 
         private SessionTabPage CreateTab()
         {
-            var tab = new SessionTabPage(_environment, _renderFolder, _webBackground, !_isElevated);
+            var tab = new SessionTabPage(_environment, _renderFolder, _webBackground, !_isElevated, GlobalShortcuts);
+            tab.ShortcutPressed += (s, keys) => OnPageShortcut(keys);
             tab.ApplyTheme(_settings.Theme, _webBackground);
             tab.StateChanged += (s, e) =>
             {

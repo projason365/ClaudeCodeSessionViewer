@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
+using System.Globalization;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -78,6 +80,23 @@ namespace ClaudeCodeSessionViewer
   });
 })();";
 
+        // 焦點在頁面中時，按鍵直接送進瀏覽器程序而不經過 WinForms 的 ProcessCmdKey，主視窗的快速鍵因此失效。
+        // 在頁面中攔截清單內的按鍵（keyCode 即 Windows 虛擬鍵碼，加上修飾鍵即為 Keys 列舉值），
+        // 取消瀏覽器預設行為（例如 F5 重新整理）後交給宿主處理；清單外的按鍵（Ctrl+F、Ctrl+C、方向鍵等）不受影響。
+        // __SHORTCUTS__ 於注入時替換為宿主提供的按鍵清單。
+        private const string ShortcutScript = @"(function () {
+  if (!window.chrome || !chrome.webview) return;
+  var keys = __SHORTCUTS__;
+  window.addEventListener('keydown', function (e) {
+    if (e.isComposing) return; // 輸入法組字中的按鍵不攔截
+    var k = e.keyCode | (e.ctrlKey ? 0x20000 : 0) | (e.shiftKey ? 0x10000 : 0) | (e.altKey ? 0x40000 : 0);
+    if (keys.indexOf(k) < 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    chrome.webview.postMessage('shortcut:' + k);
+  }, true);
+})();";
+
         // 重新渲染前記錄捲動位置與展開中的區塊；原本捲到底部時（例如追蹤進行中的 session）重新載入後也維持在底部
         private const string CaptureScript = @"(function () {
   var d = document.scrollingElement || document.documentElement;
@@ -106,6 +125,7 @@ namespace ClaudeCodeSessionViewer
         private readonly Task<CoreWebView2Environment> _environment;
         private readonly string _renderFolder;
         private readonly Task _init;
+        private readonly HashSet<Keys> _shortcuts;
 
         private CoreWebView2PreferredColorScheme _colorScheme = CoreWebView2PreferredColorScheme.Auto;
         private FileSnapshot _snapshot;
@@ -119,10 +139,13 @@ namespace ClaudeCodeSessionViewer
         /// 以系統管理員身分執行時須為 false：WebView2 註冊的 OLE 拖放目標會被 UIPI 擋下，
         /// 關閉後拖放才會改走宿主視窗的 WM_DROPFILES。
         /// </param>
-        public SessionTabPage(Task<CoreWebView2Environment> environment, string renderFolder, Color background, bool allowExternalDrop)
+        /// <param name="shortcuts">主視窗的快速鍵；焦點在頁面中時由注入腳本攔截後經 <see cref="ShortcutPressed"/> 回報。</param>
+        public SessionTabPage(Task<CoreWebView2Environment> environment, string renderFolder, Color background,
+            bool allowExternalDrop, IEnumerable<Keys> shortcuts)
         {
             _environment = environment;
             _renderFolder = renderFolder;
+            _shortcuts = new HashSet<Keys>(shortcuts ?? Enumerable.Empty<Keys>());
             Text = "新分頁";
             UseVisualStyleBackColor = true;
 
@@ -156,6 +179,9 @@ namespace ClaudeCodeSessionViewer
         /// <summary>使用者把檔案拖放到內容區。</summary>
         public event EventHandler<string[]> FilesDropped;
 
+        /// <summary>焦點在頁面中時按下了主視窗的快速鍵。</summary>
+        public event EventHandler<Keys> ShortcutPressed;
+
         #region WebView2 初始化與事件
 
         private async Task InitializeAsync()
@@ -184,6 +210,11 @@ namespace ClaudeCodeSessionViewer
                 core.NewWindowRequested += OnNewWindowRequested;
                 core.WebMessageReceived += OnWebMessageReceived;
                 await core.AddScriptToExecuteOnDocumentCreatedAsync(DropScript);
+                if (_shortcuts.Count > 0)
+                {
+                    var list = "[" + string.Join(",", _shortcuts.Select(k => ((int)k).ToString(CultureInfo.InvariantCulture))) + "]";
+                    await core.AddScriptToExecuteOnDocumentCreatedAsync(ShortcutScript.Replace("__SHORTCUTS__", list));
+                }
             }
             catch (Exception ex)
             {
@@ -269,6 +300,18 @@ namespace ClaudeCodeSessionViewer
             string message;
             try { message = e.TryGetWebMessageAsString(); }
             catch (ArgumentException) { return; }
+
+            const string shortcutPrefix = "shortcut:";
+            if (message != null && message.StartsWith(shortcutPrefix, StringComparison.Ordinal))
+            {
+                int value;
+                // 只接受清單內的按鍵，頁面內容無法藉由偽造訊息觸發其他操作
+                if (int.TryParse(message.Substring(shortcutPrefix.Length), NumberStyles.Integer, CultureInfo.InvariantCulture, out value)
+                    && _shortcuts.Contains((Keys)value))
+                    ShortcutPressed?.Invoke(this, (Keys)value);
+                return;
+            }
+
             if (message != "files-dropped" || e.AdditionalObjects == null) return;
 
             var paths = e.AdditionalObjects.OfType<CoreWebView2File>()
