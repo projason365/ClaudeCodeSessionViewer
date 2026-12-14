@@ -31,6 +31,51 @@
     <EmbeddedResource Include="Resources\app.ico" LogicalName="ClaudeCodeSessionViewer.Resources.app.ico" />
   </ItemGroup>
 
+  <!--
+    Release 建置時以 NDHU 程式碼簽章憑證對 exe 做 Authenticode 簽章。
+    指紋因人、因續簽而異，不寫死在這裡：請設在 ClaudeCodeSessionViewer.csproj.user (已被 .gitignore 排除)、
+    同名環境變數，或建置時以 -p:CodeSigningThumbprint=<指紋> 傳入；未設定時只發出警告並略過，
+    讓沒有簽章憑證的人仍可建置 Release。
+  -->
+  <PropertyGroup>
+    <CodeSigningTimestampUrl Condition="'$(CodeSigningTimestampUrl)' == ''">http://timestamp.digicert.com</CodeSigningTimestampUrl>
+  </PropertyGroup>
+
+  <!--
+    簽的是 obj 下的中繼組件而非 bin 下的輸出：之後 Build 與 Publish 都從中繼組件複製，兩邊都會拿到已簽章的版本。
+    以 Inputs/Outputs 搭配標記檔做增量判斷，程式碼沒變就不重簽，避免每次建置都連線時間戳記伺服器
+    (私鑰若啟用強式保護「高」，也不會每次建置都要求輸入密碼)。
+  -->
+  <Target Name="SignIntermediateAssembly"
+          BeforeTargets="CopyFilesToOutputDirectory"
+          Condition="'$(Configuration)' == 'Release'"
+          Inputs="@(IntermediateAssembly)"
+          Outputs="$(IntermediateOutputPath)$(TargetName).signed">
+
+    <Warning Condition="'$(CodeSigningThumbprint)' == ''"
+             Text="未設定 CodeSigningThumbprint，略過程式碼簽章。" />
+
+    <!-- 未指定 SignToolPath 時，從 Windows SDK 安裝位置找 x64 版 signtool；版本資料夾依名稱排序，批次處理後留下的是最新版 -->
+    <ItemGroup Condition="'$(CodeSigningThumbprint)' != '' and '$(SignToolPath)' == ''">
+      <_SignToolCandidate Include="$(MSBuildProgramFiles32)\Windows Kits\10\bin\10.*\x64\signtool.exe" />
+    </ItemGroup>
+    <PropertyGroup Condition="'$(CodeSigningThumbprint)' != '' and '$(SignToolPath)' == ''">
+      <SignToolPath>%(_SignToolCandidate.FullPath)</SignToolPath>
+    </PropertyGroup>
+
+    <Error Condition="'$(CodeSigningThumbprint)' != '' and !Exists('$(SignToolPath)')"
+           Text="找不到 signtool.exe。請安裝 Windows SDK (勾選 Signing Tools)，或以 SignToolPath 屬性指定完整路徑。" />
+
+    <Exec Condition="'$(CodeSigningThumbprint)' != ''"
+          Command="&quot;$(SignToolPath)&quot; sign /sha1 $(CodeSigningThumbprint) /fd SHA256 /tr &quot;$(CodeSigningTimestampUrl)&quot; /td SHA256 &quot;@(IntermediateAssembly->'%(FullPath)')&quot;" />
+
+    <!-- 簽章成功才寫標記；略過簽章時不寫，日後補設指紋再建置就會簽 -->
+    <Touch Condition="'$(CodeSigningThumbprint)' != ''" Files="$(IntermediateOutputPath)$(TargetName).signed" AlwaysCreate="true" />
+    <ItemGroup Condition="'$(CodeSigningThumbprint)' != ''">
+      <FileWrites Include="$(IntermediateOutputPath)$(TargetName).signed" />
+    </ItemGroup>
+  </Target>
+
   <ItemGroup>
     <Compile Update="MainForm.cs">
       <SubType>Form</SubType>
