@@ -7,6 +7,8 @@
     <RootNamespace>ClaudeCodeSessionViewer</RootNamespace>
     <AssemblyName>ClaudeCodeSessionViewer</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- 由 tools\generate-icon.ps1 產生，修改圖示請改腳本後重新執行 -->
+    <ApplicationIcon>Resources\app.ico</ApplicationIcon>
     <PlatformTarget>AnyCPU</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
     <AssemblyTitle>Claude Code Session Viewer</AssemblyTitle>
@@ -25,6 +27,8 @@
   <ItemGroup>
     <!-- 樣式表以內嵌資源打包，執行時不依賴外部檔案 -->
     <EmbeddedResource Include="Resources\viewer.css" LogicalName="ClaudeCodeSessionViewer.Resources.viewer.css" />
+    <!-- 視窗圖示另以內嵌資源載入完整的多解析度 ico，標題列與工作列才能依 DPI 選用合適尺寸 -->
+    <EmbeddedResource Include="Resources\app.ico" LogicalName="ClaudeCodeSessionViewer.Resources.app.ico" />
   </ItemGroup>
 
   <ItemGroup>

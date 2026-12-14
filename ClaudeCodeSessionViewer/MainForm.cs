@@ -55,6 +55,7 @@ namespace ClaudeCodeSessionViewer
         {
             InitializeComponent();
             _startupFiles = startupFiles ?? new string[0];
+            Icon = LoadAppIcon() ?? Icon;
 
             // 所有分頁共用同一個暫存資料夾（以虛擬主機對應），每個執行個體各自一個，避免多開時互相覆寫
             _renderFolder = Path.Combine(Path.GetTempPath(), "ClaudeCodeSessionViewer",
@@ -1377,6 +1378,23 @@ namespace ClaudeCodeSessionViewer
         #endregion
 
         #region 輔助
+
+        /// <summary>
+        /// 從內嵌資源載入多解析度圖示。不用 Icon.ExtractAssociatedIcon：它只取出 32px，
+        /// 高 DPI 下標題列與工作列的圖示會被放大而模糊。
+        /// </summary>
+        private static Icon LoadAppIcon()
+        {
+            try
+            {
+                using (var stream = typeof(MainForm).Assembly.GetManifestResourceStream("ClaudeCodeSessionViewer.Resources.app.ico"))
+                    return stream == null ? null : new Icon(stream);
+            }
+            catch (Exception)
+            {
+                return null; // 載入失敗時沿用預設圖示，不影響程式運作
+            }
+        }
 
         private static bool IsSystemDarkTheme()
         {
