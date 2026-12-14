@@ -16,6 +16,7 @@ dotnet build ClaudeCodeSessionViewer.sln -c Debug
 .\ClaudeCodeSessionViewer\bin\Debug\net48\ClaudeCodeSessionViewer.exe "<path>.jsonl"
 ```
 
+- 應用程式圖示 `Resources/app.ico`（16～256 多解析度）由 `tools/generate-icon.ps1` 以 GDI+ 向量繪製產生，修改圖示請改腳本後以 Windows PowerShell 5.1 重新執行（可加 `-PreviewFile` 輸出預覽），不要直接編輯 ico。256 以 PNG 存放，其餘為 32 位元 BMP（.NET Framework 的 `Icon` 類別讀不到 PNG 項目，視窗圖示最大取到 128）。
 - 沒有測試專案。驗證解析/渲染邏輯時，可在 Windows PowerShell 5.1（`powershell.exe`，.NET Framework 執行環境）以 `[Reflection.Assembly]::LoadFrom()` 載入 `bin\Debug\net48` 下的 dll 與 exe，直接呼叫 `JsonlSessionParser.Load` → `MarkdownBuilder.Build` → `HtmlRenderer.Render`。pwsh 7 是 .NET Core，無法這樣載入。
 - 測試時請複製 session 檔到暫存目錄再操作（例如測自動重新載入時附加內容），不要改動 `~/.claude/projects` 下的真實檔案。
 
